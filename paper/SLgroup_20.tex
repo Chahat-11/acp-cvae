@@ -1,0 +1,791 @@
+% =====================================================================
+%  DSC4804 Statistical Learning -- Final Paper -- Group 20
+%
+%  HOW TO USE THIS FILE
+%  --------------------
+%  The structure, every table, every figure and every number here is real
+%  and taken from our own runs. THE PROSE IS NOT WRITTEN. Each section
+%  carries a commented block listing exactly what to cover and a target
+%  word count. Write those paragraphs yourself, in your own words -- the
+%  assignment requires it and the Turnitin AI check enforces it.
+%
+%  Target: at least 4000 words excluding figures and tables.
+%
+%  Compile:  pdflatex SLgroup_20 && bibtex SLgroup_20 && pdflatex SLgroup_20 && pdflatex SLgroup_20
+% =====================================================================
+
+\documentclass[10pt,twocolumn]{article}
+
+\usepackage[margin=0.85in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{authblk}
+
+\captionsetup{font=small,labelfont=bf}
+\graphicspath{{figures/}}
+
+% A visible placeholder so an unwritten section is impossible to miss in the
+% compiled PDF. Delete each \TODO as you write that section; when the last
+% one is gone the paper is finished.
+\usepackage{xcolor}
+\newcommand{\TODO}{\textcolor{red}{\textbf{[WRITE THIS SECTION]}}}
+
+% ---------------------------------------------------------------------
+\title{\bfseries Conditional Generation of Anticancer Peptides:\\
+Transferring a Deep Generative Framework Across Bioactivity Domains}
+
+\author[1]{Chahat Singh\thanks{230695}}
+\author[1]{Yakshita Yadav\thanks{230675}}
+\affil[1]{School of Engineering \& Technology, BML Munjal University}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+% =====================================================================
+\begin{abstract}
+% ---------------------------------------------------------------------
+% WRITE THIS LAST. Target 180--220 words. Cover, in this order:
+%   1. Why ACPs matter and why discovery is slow (1 sentence).
+%   2. The gap: ACP literature is predictive; conditional generation has
+%      been shown for antimicrobial peptides but not carried across.
+%   3. What we built: a small conditional VAE, ~834k parameters, adapted
+%      from HydrAMP, with an autoregressive decoder and an auxiliary
+%      activity term; trained on 851 peptides from AntiCP 2.0's main set.
+%   4. How we evaluated: three classifiers that must agree, one of them a
+%      frozen ESM-2 protein language model (held-out ROC-AUC 0.824).
+%   5. Headline numbers: conditioning gap +0.118 to +0.131; 99.8% valid,
+%      87.8% novel; roughly 80-90 candidates accepted by all three; 14x
+%      enrichment over a composition-matched random baseline.
+%   6. One honest limitation (our output matches scrambled real peptides
+%      on the strongest scorer, and reconstruction stalls near 55%).
+% ---------------------------------------------------------------------
+\TODO
+\end{abstract}
+
+% =====================================================================
+\section{Introduction}
+% ---------------------------------------------------------------------
+% Target 550--650 words. Cover:
+%   - Chemotherapy lacks selectivity; resistance develops. (cite kumar?)
+%   - ACP mechanism: cancer cell membranes carry net negative charge that
+%     healthy membranes largely do not, so short cationic peptides are
+%     drawn preferentially and disrupt the membrane. THIS IS THE KEY
+%     BIOLOGICAL FACT -- everything downstream follows from it.
+%   - The combinatorial problem: 20^L sequences; at L=20 that is ~1e26.
+%     No laboratory can screen that, so computation must narrow it first.
+%   - What exists today: predictors (AntiCP 2.0, ACP-DL, PLMACPred) score
+%     peptides that already exist. A predictor presupposes a candidate
+%     list; it cannot invent one.
+%   - Generative work exists for antimicrobial peptides (PepVAE, HydrAMP,
+%     activity-aware GANs) but has not been carried to the anticancer
+%     domain.
+%   - State the contribution in one paragraph: a domain transfer, not a
+%     new architecture. Say that plainly -- claiming novelty you do not
+%     have is the easiest way to lose marks.
+%   - Close with a roadmap sentence for the paper.
+% ---------------------------------------------------------------------
+\TODO
+
+% =====================================================================
+\section{Problem Statement}
+% ---------------------------------------------------------------------
+% Target 350--450 words. Cover:
+%   - Formalise the distinction. The literature solves the discriminative
+%     problem P(y=1 | x); drug discovery needs the generative problem
+%     P(x | y=1). Use the two equations below.
+%   - These are not the same task and one does not follow from the other.
+%     A classifier can tell you a peptide is probably active; it cannot
+%     hand you a peptide.
+%   - State the research question explicitly (the italic block below).
+%   - Note the coupling: generation without a reliable activity signal
+%     produces sequences nobody can rank, and that signal must come from
+%     a model trained on roughly 1,700 examples. How to obtain a
+%     trustworthy judge at that scale is the second question.
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{equation}
+P(y = 1 \mid x)
+\label{eq:discriminative}
+\end{equation}
+
+\begin{equation}
+P(x \mid y = 1)
+\label{eq:generative}
+\end{equation}
+
+\begin{quote}
+\itshape
+Can a conditional VAE framework, demonstrated for antimicrobial peptides,
+be adapted to learn the sequence distribution of anticancer peptides and
+generate novel candidates with computationally predicted activity?
+\end{quote}
+
+% =====================================================================
+\section{Review of Methodology}
+% ---------------------------------------------------------------------
+% This section is TRANSFERABLE from the pre-midsem literature review.
+% Target 1100--1300 words. Reuse your own earlier text, updating it where
+% the implementation diverged. Cover, with the equations already set
+% below:
+%
+%   4.1 The Variational Autoencoder
+%       - Why a plain autoencoder fails for generation: it maps each
+%         input to an isolated point, so the space between points is
+%         meaningless and sampling returns noise.
+%       - The VAE emits a distribution instead. Derive/justify the ELBO
+%         (Eq. 3), then the practical loss (Eq. 4).
+%       - The reconstruction term (Eq. 5) and the KL term (Eq. 6).
+%       - Why the KL term is the whole point: it keeps the latent space
+%         dense and samplable. Remove it and sigma collapses.
+%       - Posterior collapse and KL annealing as the standard remedy.
+%
+%   4.2 From VAE to Conditional VAE
+%       - P(x) versus P(x|y). The label is an input to the decoder, so
+%         generation becomes a request rather than a lottery.
+%       - Use Table~\ref{tab:vae-cvae}.
+%
+%   4.3 PepVAE -- unconditional, activity applied as a post-hoc filter,
+%       so most output is discarded.
+%   4.4 HydrAMP -- conditional, two internal classifiers, analogue and
+%       unconstrained generation modes, temperature controls novelty.
+%       Note its cost: complex multi-term objective, developed on a far
+%       larger corpus than ACP benchmarks offer.
+%   4.5 Comparison -- Table~\ref{tab:generative-comparison}.
+%   4.6 Transfer learning via protein language models -- ESM-2 trained by
+%       masked-token prediction on tens of millions of sequences;
+%       UniDL4BioPep showed the SMALLEST variant with a shallow head
+%       matches purpose-built models on 15 of 20 bioactivity datasets.
+%       Frozen embeddings versus fine-tuning; we use frozen.
+%       IMPORTANT: say that the decoder is not pretrained -- no
+%       pretrained peptide generator exists at this scale.
+%   4.7 Why a VAE and not a GAN -- adversarial training is unstable on
+%       small data, and a GAN has no encoder, which rules out both
+%       interpolation from a template and the latent-space analysis.
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{equation}
+\log p(x) \geq \mathbb{E}_{q_\phi(z|x)}\!\left[\log p_\theta(x \mid z)\right]
+- D_{KL}\!\left(q_\phi(z \mid x) \,\|\, p(z)\right)
+\label{eq:elbo}
+\end{equation}
+
+\begin{equation}
+\mathcal{L}_{VAE} = \mathcal{L}_{rec} + \beta \mathcal{L}_{KL}
+\label{eq:vae-loss}
+\end{equation}
+
+\begin{equation}
+\mathcal{L}_{rec} = -\sum_{t=1}^{L} \log P\!\left(x_t \mid x_{<t}, z\right)
+\label{eq:rec}
+\end{equation}
+
+\begin{equation}
+D_{KL} = \tfrac{1}{2} \sum_{j=1}^{J}
+\left(\mu_j^2 + \sigma_j^2 - \log \sigma_j^2 - 1\right)
+\label{eq:kl}
+\end{equation}
+
+\begin{table}[t]
+\centering
+\caption{A basic VAE compared with a conditional VAE.}
+\label{tab:vae-cvae}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Aspect} & \textbf{VAE} & \textbf{Conditional VAE} \\
+\midrule
+Learns            & $P(x)$              & $P(x \mid y)$ \\
+Encoder input     & $x$                 & $x$ (and $y$) \\
+Decoder input     & $z$                 & $z$ and $y$ \\
+Objective         & $\mathcal{L}_{rec} + \beta\mathcal{L}_{KL}$
+                  & $+\, \lambda\mathcal{L}_{act}$ \\
+Activity used     & post-hoc filter     & label given in training \\
+Generation        & sample, accept      & sample, request $y=1$ \\
+Yield of actives  & low                 & higher \\
+Cost              & fewer hyperparams   & extra weight $\lambda$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Generative approaches to peptide design.}
+\label{tab:generative-comparison}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+ & \textbf{VAE} & \textbf{PepVAE} & \textbf{HydrAMP} \\
+\midrule
+Models          & $P(x)$ & $P(x)$ & $P(x\mid y)$ \\
+Activity signal & none   & post-hoc & two classifiers \\
+Control         & none   & sampling region & condition $+$ temp. \\
+Training cost   & low    & low    & high \\
+Data needed     & low    & moderate & large \\
+Weakness        & generic & output discarded & hard on small data \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Methods}
+% ---------------------------------------------------------------------
+% Target 800--1000 words. Cover, using Fig.~\ref{fig:architecture} and
+% Tables~\ref{tab:dataset} and \ref{tab:hyperparameters}:
+%
+%   5.1 Data
+%       - AntiCP 2.0 main dataset, four files, 689+689 train, 172+172 val.
+%       - Negatives are non-anticancer ANTIMICROBIAL peptides, not random
+%         strings. Say why that matters: the model cannot win by learning
+%         "this looks like a peptide".
+%       - Cleaning dropped nothing: no non-standard residues, no
+%         duplicates, no label conflicts, no exact train/val overlap.
+%       - BUT report the near-duplicate finding: 66 training sequences
+%         share >=90% of their 6-mers with a validation sequence. This is
+%         ours, not in the source paper, and it is why our novelty check
+%         uses similarity rather than exact matching.
+%       - Length cap 25 following HydrAMP; peptides longer are DROPPED,
+%         not truncated, because a truncated peptide is a different
+%         molecule. 851 training peptides remain (502 active).
+%
+%   5.2 Representation
+%       - 23-symbol vocabulary: PAD, 20 residues, BOS, UNK. Fixed L=25.
+%
+%   5.3 Architecture (walk through Fig. 1)
+%       - Encoder: embedding -> bidirectional GRU -> mu, log-variance.
+%         Explain WHY log-variance: variance must be positive, and a log
+%         lets the network output any real number.
+%       - Reparameterisation.
+%       - Label embedding, 16 dimensions. Explain why a bare scalar
+%         failed -- this is a real finding, see Results.
+%       - Autoregressive GRU decoder; teacher forcing in training,
+%         free-running at generation.
+%       - Activity head on z, the lambda*L_act term.
+%       - 833,720 parameters total.
+%
+%   5.4 Training
+%       - KL annealing schedule: beta = 0 for 20 epochs, linear to 0.2 by
+%         epoch 40. Say what it prevents.
+%       - Word dropout 0.3 and what it prevents (decoder ignoring z).
+%       - Adam, lr 1e-3, batch 64, gradient clipping 5.0, 600 epochs,
+%         ~5 minutes on an Apple M-series GPU.
+%
+%   5.5 Generation
+%       - Sample z ~ N(0,I); screen with the activity head at 0.99; set
+%         y=1; decode one residue at a time. No dataset is needed at
+%         generation time.
+%       - Analogue mode as the second mechanism.
+%
+%   5.6 Evaluation protocol -- THIS IS WHERE MARKS ARE. Describe:
+%       - the novelty filter applied BEFORE scoring,
+%       - three classifiers, what features each uses,
+%       - the four controls and what each one tests.
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{architecture.pdf}
+\caption{The conditional VAE. The encoder maps a peptide to a Gaussian in
+32-dimensional latent space; a sample $z$ is concatenated with a learned
+16-dimensional embedding of the activity label and decoded autoregressively.
+An auxiliary head reading $z$ supplies the $\lambda\mathcal{L}_{act}$ term,
+which forces activity to be represented in the latent space rather than
+filtered for afterwards. The decoder is trained with teacher forcing and
+word dropout; at generation time it runs free, feeding each sampled residue
+back as the next input.}
+\label{fig:architecture}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{Dataset after cleaning. Lengths in residues.}
+\label{tab:dataset}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{File} & \textbf{$n$} & \textbf{median} & \textbf{range} \\
+\midrule
+\texttt{pos\_train\_main} & 689 & 18 & 3--50 \\
+\texttt{neg\_train\_main} & 689 & 25 & 6--50 \\
+\texttt{pos\_test\_main}  & 172 & 18 & 4--48 \\
+\texttt{neg\_test\_main}  & 172 & 27 & 2--50 \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{After the 25-residue cap}} \\
+Training set & 851 & \multicolumn{2}{r}{502 active / 349 inactive} \\
+Validation set & 204 & \multicolumn{2}{r}{125 active / \phantom{0}79 inactive} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Model and training configuration. Values marked $\dagger$ were
+selected by direct comparison; the rest are standard defaults.}
+\label{tab:hyperparameters}
+\small
+\begin{tabular}{@{}llr@{}}
+\toprule
+\textbf{Component} & \textbf{Setting} & \textbf{Value} \\
+\midrule
+Vocabulary      & PAD, 20 residues, BOS, UNK & 23 \\
+Sequence length & fixed, longer dropped      & 25 \\
+Embedding       & residue                    & 64 \\
+Encoder         & bidirectional GRU          & 256 \\
+Latent          & $\dagger$ dimension        & 32 \\
+Label embedding & $\dagger$ dimension        & 16 \\
+Decoder         & autoregressive GRU         & 256 \\
+Activity head   & MLP on $z$                 & 64 \\
+\midrule
+$\beta$         & $\dagger$ final KL weight  & 0.2 \\
+$\beta$ warm-up & epochs at $\beta=0$        & 20 \\
+$\lambda$       & activity weight            & 5.0 \\
+Word dropout    & previous residues hidden   & 0.3 \\
+Optimiser       & Adam                       & $10^{-3}$ \\
+Batch size      &                            & 64 \\
+Gradient clip   & max norm                   & 5.0 \\
+Epochs          & $\dagger$ at plateau       & 600 \\
+\midrule
+Parameters      & total trainable            & 833{,}720 \\
+Training time   & Apple M-series GPU         & $\sim$5\,min \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Results and Discussion}
+
+\subsection{Training behaviour}
+% ---------------------------------------------------------------------
+% Target 250--300 words. Use Fig.~\ref{fig:training}.
+%   - No posterior collapse in any run: active units held at 27-28 of 32,
+%     KL settled near 26 nats. Say explicitly that this is the failure we
+%     were guarding against and that the annealing schedule worked.
+%   - Report BOTH reconstruction numbers and explain the difference:
+%     teacher-forced 58-60%, free-running 54-56%. The free-running one is
+%     the honest figure because it is what happens at generation time.
+%   - Train 96-97% against validation 58-60% is overfitting on 851
+%     examples -- say so.
+%   - Note we did NOT meet the charter's 85% reconstruction target, and
+%     say what we concluded instead (next subsection).
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{training.pdf}
+\caption{Training over 600 epochs. (a) Reconstruction accuracy; the
+free-running curve is the honest one, since it is what happens at
+generation time. Training accuracy is measured with word dropout active and
+is therefore not directly comparable. (b) KL divergence; the shaded region
+is the warm-up during which $\beta = 0$. (c) Active latent units, defined
+as dimensions whose per-dimension KL exceeds 0.01. These held near the full
+latent dimension throughout, confirming the model did not suffer posterior
+collapse.}
+\label{fig:training}
+\end{figure*}
+
+\subsection{Model and architecture experiments}
+% ---------------------------------------------------------------------
+% Target 400--500 words. Use Table~\ref{tab:ablations}. This subsection
+% is explicitly rewarded by rubric C6 ("experimentations with models,
+% number of different models implemented"). Walk through the sequence:
+%   1. Non-autoregressive decoder, scalar label: conditioning +0.020,
+%      i.e. nothing. Diagnose it: one label dimension beside 32 latent
+%      ones is easy to ignore.
+%   2. Adding the activity term made z carry activity (77% accuracy) but
+%      did NOT make the decoder use y.
+%   3. Autoregressive decoder + word dropout + 16-dim label embedding
+%      together took conditioning to +0.118. Explain why autoregression
+%      matters: activity lives in local motifs, and a decoder that cannot
+%      see what it just wrote cannot build them.
+%   4. TWO NEGATIVE RESULTS, reported because they are informative:
+%      - restoring a positional embedding made it worse (free-running
+%        55-56% -> 53.2%); autoregression already supplies position, so
+%        it was spare capacity spent on memorising;
+%      - raising the cap to 40 residues gave 53% more data but every
+%        relative gap worsened, because AntiCP scores longer peptides
+%        lower across the board and the baselines moved too.
+%   5. Conclude: free-running reconstruction landed at 53-56% in all four
+%      configurations, so the ceiling is dataset diversity, not the
+%      architecture or the length cap.
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{table}[t]
+\centering
+\caption{Architecture experiments. The conditioning gap is the difference
+in mean predicted activity between requesting $y=1$ and $y=0$.}
+\label{tab:ablations}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Configuration} & \textbf{Free-run.\ rec.} & \textbf{Cond.\ gap} \\
+\midrule
+Non-autoregressive, scalar label & --            & $+0.020$ \\
+\quad $+$ positional embedding   & --            & $+0.020$ \\
+\quad $+$ activity term          & --            & $+0.020$ \\
+\textbf{Autoregressive, word dropout,} &         &          \\
+\textbf{16-dim label embedding}  & \textbf{55.0--56.2\%} & $\mathbf{+0.118}$ \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Negative results}} \\
+\quad $+$ positional embedding   & 53.2\%        & -- \\
+\quad max length 40              & 55.4\%        & $+0.105$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Hyperparameter tuning}
+% ---------------------------------------------------------------------
+% Target 300--350 words. Use Table~\ref{tab:beta}. BE HONEST about what
+% was and was not tuned -- a mentor will ask.
+%   - beta swept over three values: 0.05 halved KL for ~1% of validation
+%     accuracy, so 0.2 was chosen because a tighter KL means the prior is
+%     a more honest place to sample from.
+%   - Explain the scale subtlety: our reconstruction loss is SUMMED over
+%     25 positions, so beta is only meaningful relative to that. HydrAMP's
+%     config shows the same thing from the other direction (tiny KL
+%     weight, reconstruction weight 64).
+%   - Screening threshold compared at 0, 0.9, 0.99.
+%   - Analogue noise swept over six values.
+%   - Epochs chosen by watching the plateau -- that is manual early
+%     stopping, name it as such.
+%   - NOT tuned: learning rate, batch size, lambda, embedding dim,
+%     warm-up, temperature. Say it plainly.
+%   - Say what a rigorous job would be: random search over beta x lambda
+%     x latent dim, 3-5 seeds each, selected on a generation-quality
+%     metric rather than reconstruction.
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{table}[t]
+\centering
+\caption{KL weight sweep, 200 epochs, all else fixed.}
+\label{tab:beta}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+$\beta$ & \textbf{Train rec.} & \textbf{Val rec.} & \textbf{KL (nats)} \\
+\midrule
+0.05 & 85.2\% & 55.8\% & 67.4 \\
+\textbf{0.20} & 73.9\% & 54.7\% & \textbf{30.2} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The activity classifier}
+% ---------------------------------------------------------------------
+% Target 350--400 words. Use Table~\ref{tab:esm} and
+% Fig.~\ref{fig:esm-roc}.
+%   - What it is: frozen esm2_t6_8M_UR50D, 320 dimensions, mean-pooled,
+%     logistic head. Only the head is trained.
+%   - Why the SMALLEST variant: following UniDL4BioPep, at this dataset
+%     size a wider embedding buys dimensionality faster than signal.
+%   - ROC-AUC 0.824 on held out -- this MEETS the project charter's
+%     >=0.80 criterion. Say that.
+%   - Explain precision vs recall in one sentence each, then explain the
+%     trade: at the 0.8 cutoff precision rises to 0.854 while recall
+%     falls to 0.608. Justify it: the shortlist decides what a laboratory
+%     synthesises, so a false positive wastes a synthesis while a false
+%     negative only costs one missed candidate out of ~1e26.
+%   - This is also WHY the consensus requires all three to agree.
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{table}[t]
+\centering
+\caption{Frozen ESM-2 activity classifier on the held-out set (204
+peptides, 125 active). ROC-AUC is threshold-free and equals 0.824.}
+\label{tab:esm}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Metric} & \textbf{cutoff 0.5} & \textbf{cutoff 0.8} \\
+\midrule
+Accuracy  & 0.789 & 0.696 \\
+Precision & 0.815 & \textbf{0.854} \\
+Recall    & \textbf{0.848} & 0.608 \\
+F1        & 0.831 & 0.710 \\
+MCC       & $+0.551$ & $+0.436$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\columnwidth]{esm_roc.pdf}
+\caption{ROC curve for the frozen ESM-2 classifier on held-out peptides.
+The area under the curve is the probability that a randomly chosen active
+peptide is scored above a randomly chosen inactive one.}
+\label{fig:esm-roc}
+\end{figure}
+
+\subsection{Generation quality}
+% ---------------------------------------------------------------------
+% Target 250--300 words. Use Table~\ref{tab:generation}.
+%   - Validity, uniqueness, novelty, exact copies.
+%   - Define novelty precisely: not an exact copy AND under 90% 3-mer
+%     similarity to any training active. Say why exact matching is not
+%     enough (one-residue variants are not new).
+%   - State the shortlist size.
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{table}[t]
+\centering
+\caption{Generation quality, 600 samples drawn with $y=1$ and latent
+screening at 0.99.}
+\label{tab:generation}
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+\textbf{Property} & \textbf{Value} \\
+\midrule
+Valid (legal residues, length $\geq 5$) & 99.8\% \\
+Unique                                   & 99.7\% \\
+Novel ($<$90\% 3-mer similarity)         & 87.8\% \\
+Exact copies of training peptides        & 9 of 600 \\
+Candidates entering the shortlist        & 522 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Does the conditioning work?}
+% ---------------------------------------------------------------------
+% Target 400--450 words. Use Table~\ref{tab:main-results} and
+% Fig.~\ref{fig:scores}. This is the core result.
+%   - Conditioning gap +0.118 to +0.131 across runs. Note that y=0 output
+%     falls BELOW the random baseline, which is exactly what should
+%     happen when you ask for inactive peptides.
+%   - Beating the composition-matched random baseline by ~0.08 shows the
+%     model learned something about ORDER, not only which residues are
+%     common. Explain why that control is the right one.
+%   - BE HONEST: on model 1 we roughly tie scrambled real peptides
+%     (0.655 vs 0.649). Do not hide this. Explain what it does and does
+%     not mean.
+%   - Report the two-run spread and say MPS non-determinism is the cause,
+%     so differences under ~15% are not meaningful.
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{table}[t]
+\centering
+\caption{Mean AntiCP 2.0 score (model 1) by peptide set, scored under
+identical conditions. Ranges span two runs.}
+\label{tab:main-results}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Set} & \textbf{Mean} & \textbf{$\geq 0.8$} \\
+\midrule
+Random, matched composition   & 0.552 & 4.3\% \\
+cVAE, $y = 0$                 & 0.503--0.522 & 9.2--9.8\% \\
+cVAE, $y = 1$                 & 0.634--0.641 & 23.2--26.4\% \\
+cVAE, $y = 1$, screened       & 0.661--0.675 & 26.8--34.8\% \\
+Scrambled real actives        & 0.649 & 29.1\% \\
+Real actives (memorised)      & 0.997 & 100\% \\
+\midrule
+\textbf{Conditioning gap}     & \multicolumn{2}{c}{$\mathbf{+0.118}$ to $\mathbf{+0.131}$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{score_distributions.pdf}
+\caption{Distribution of predicted activity for each peptide set. Black
+bars mark means; the dashed line is the 0.8 cutoff used for shortlisting.
+Requesting $y=0$ shifts the distribution below the random baseline, while
+requesting $y=1$ shifts it above. Real actives sit near 1.0 in part because
+they are the evaluator's own training data.}
+\label{fig:scores}
+\end{figure*}
+
+\subsection{Validating the evaluator}
+% ---------------------------------------------------------------------
+% Target 400--500 words. THIS IS THE STRONGEST PART OF THE PAPER and
+% rubric C7 (Innovation) is where it scores. Use Fig.~\ref{fig:consensus}.
+%   - Most work takes the evaluator on trust. We tested ours.
+%   - The scramble experiment, following Dean and Walper: shuffle real
+%     actives, holding composition fixed. Such peptides are biologically
+%     dead.
+%   - FINDING 1: AntiCP model 2 accepts 100% of them. Explain the
+%     MECHANISM: amino-acid composition is permutation-invariant, so the
+%     model receives identical features for a peptide and any shuffling
+%     of it. It is structurally incapable of detecting scrambling. This
+%     is a mathematical argument, not an empirical observation -- say so.
+%   - FINDING 2: real actives score 0.997 from AntiCP partly because they
+%     are its own training data. Our own measurement of its published
+%     test split exceeded the accuracy reported in its paper.
+%   - Consequence: for novel sequences AntiCP is substantially
+%     composition-driven, which compresses the range we are measuring in.
+%   - OUR RESPONSE: add an order-aware classifier. ESM-2 drops 0.837 ->
+%     0.669 under scrambling. Require all three to agree.
+%   - Result: enrichment over random improves from ~10x to ~14x.
+%   - Remaining honesty: the scrambled gap narrows (29.1 -> 24.0%) but
+%     does not close, and the consensus rejects 31.5% of real actives.
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{consensus.pdf}
+\caption{Proportion of each peptide set scoring $\geq 0.8$ under each
+classifier and under the requirement that all three agree. AntiCP model 2
+accepts every scrambled peptide because amino-acid composition is
+unchanged by shuffling; it is structurally incapable of detecting the
+perturbation. Requiring consensus reduces the pass rate on
+composition-matched random peptides to 1.2\% while retaining 16.5\% of
+generated candidates.}
+\label{fig:consensus}
+\end{figure*}
+
+\subsection{The novelty--activity trade-off}
+% ---------------------------------------------------------------------
+% Target 300--350 words. Use Table~\ref{tab:novelty} and
+% Fig.~\ref{fig:novelty}.
+%   - Lead with the trap we nearly fell into: analogue generation at low
+%     noise scored 0.834, which looked excellent, until we checked and
+%     found 121 of 400 outputs were EXACT COPIES of training peptides.
+%     The evaluator was recognising its own training data.
+%   - Hence: every number is computed on novel peptides only.
+%   - Describe the curve: more noise means more novelty and lower scores.
+%   - The usable band is 0.8-1.6; there is no sharp optimum, and the best
+%     point differed between runs, so do not claim one.
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{table}[t]
+\centering
+\caption{Analogue generation: novelty against predicted activity. Scores
+are computed on novel peptides only.}
+\label{tab:novelty}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Noise} & \textbf{Novel} & \textbf{Mean (novel)} & \textbf{Exact copies} \\
+\midrule
+0.3 & 18.7--21.6\% & 0.756--0.759 & 268 \\
+0.5 & 53.9--54.7\% & 0.697--0.709 & 121 \\
+0.8 & 77.1--77.8\% & 0.650--0.661 & 30 \\
+1.2 & 86.3--86.6\% & 0.620--0.628 & 5 \\
+1.6 & 89.8--90.9\% & 0.614--0.633 & 0 \\
+2.0 & 90.2--92.0\% & 0.616--0.619 & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\columnwidth]{novelty_tradeoff.pdf}
+\caption{Increasing latent noise produces more novel peptides at lower
+predicted activity. Low-noise settings score well only because much of
+their output duplicates the training set.}
+\label{fig:novelty}
+\end{figure}
+
+\subsection{Latent space structure}
+% ---------------------------------------------------------------------
+% Target 250--300 words. Use the latent_space figure from outputs/.
+%   - PCA: PC1 8.4%, PC2 8.0%. Low, and explain why: the KL term pushes
+%     toward an isotropic Gaussian, which has no preferred direction.
+%   - k-means k=2: ARI 0.052-0.079, silhouette 0.062-0.065.
+%   - THE INTERESTING PART: this does NOT contradict the activity head
+%     reaching 77%. Activity is linearly decodable from z but is not the
+%     direction of greatest variance, so PCA's leading components and
+%     distance-based clustering do not recover it. Supervised methods
+%     find the signal you ask for; unsupervised methods find the dominant
+%     one. Make this point explicitly -- it is a genuine insight.
+% ---------------------------------------------------------------------
+\TODO
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{latent_space.png}
+\caption{Latent space projected onto its first two principal components,
+coloured by true label (left) and by $k$-means assignment (right).
+Clustering does not recover the activity split, although activity is
+linearly decodable from the same vectors.}
+\label{fig:latent}
+\end{figure}
+
+\subsection{Innovation}
+% ---------------------------------------------------------------------
+% Target 250--300 words. Rubric C7 is worth 5% on its own, so make the
+% claims explicit and modest. Our four:
+%   1. Domain transfer: HydrAMP's conditional mechanism carried from
+%      antimicrobial to anticancer peptides, which the literature had not
+%      done.
+%   2. Evaluator validation: we showed a widely used predictor is
+%      structurally unable to detect sequence scrambling, and gave the
+%      mathematical reason. We have not seen this reported.
+%   3. Latent screening: using the model's own activity head to filter z
+%      BEFORE decoding, which needs no dataset and keeps generation
+%      self-contained. Improves mean score with negligible novelty cost.
+%   4. Methodological: we demonstrate across four training runs that
+%      reconstruction accuracy is a poor proxy for generation quality --
+%      it moved 53-56% while the conditioning gap moved +0.105 to +0.131,
+%      and the two did not track each other.
+%   Do NOT claim a new architecture. You did not build one.
+% ---------------------------------------------------------------------
+\TODO
+
+\subsection{Limitations}
+% ---------------------------------------------------------------------
+% Target 300--350 words. Stating these yourself is worth marks; being
+% caught by them is not.
+%   1. No wet-lab validation. These are computational candidates.
+%   2. The evaluators are not independent of the data -- all three were
+%      fitted on the same positives. Independence of representation, not
+%      of training data.
+%   3. 502 active training peptides. Reconstruction stalls at 53-56% in
+%      every configuration, which points at dataset diversity.
+%   4. We did not meet the charter's 85% reconstruction target, AND we
+%      argue that target was measuring the wrong quantity.
+%   5. Candidates are variations on known motifs, not new chemistry.
+%      Give the concrete example: FAKKLAKKLFKLLKKLAKKF appears nowhere in
+%      the dataset but is recognisably related to the KLAKLAK family.
+%   6. Two runs, same seed, differing only through MPS non-determinism.
+%      That is a weak variance estimate, not a multi-seed study.
+%   7. The consensus rejects 31.5% of real actives.
+% ---------------------------------------------------------------------
+\TODO
+
+% =====================================================================
+\section{Conclusion}
+% ---------------------------------------------------------------------
+% Target 250--300 words. Restate what was built, the three or four
+% numbers that matter, and the honest assessment. End with the concrete
+% next step: a pretrained encoder, free bits, or scheduled sampling, and
+% a second evaluator trained on a different dataset.
+% ---------------------------------------------------------------------
+\TODO
+
+% =====================================================================
+\section*{Code and Data Availability}
+
+All code, data and experiment logs are available at
+\url{https://github.com/Chahat-11/acp-cvae}. The repository includes a
+notebook reproducing every result in this paper and a log recording the
+experiments that failed.
+
+\section*{Declaration on the Use of AI Tools}
+% ---------------------------------------------------------------------
+% Keep this. Your course requires honesty about tooling, and the code
+% itself was developed with assistance. Write 2-3 sentences stating what
+% AI assistance was used for (code development and debugging) and
+% confirming the paper text is your own, as required.
+% ---------------------------------------------------------------------
+\TODO
+
+% =====================================================================
+\bibliographystyle{unsrt}
+\bibliography{references}
+
+\end{document}
