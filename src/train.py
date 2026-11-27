@@ -109,6 +109,8 @@ def main() -> None:
                         help="fraction of previous residues hidden from the decoder")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--save-as", default="cvae.pt")
+    parser.add_argument("--max-len", type=int, default=MAX_LEN,
+                        help="peptides longer than this are dropped, not truncated")
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
@@ -116,8 +118,8 @@ def main() -> None:
     print(f"Device: {device}\n")
 
     print("Loading data")
-    x_train, y_train, _ = load_split("train", MAX_LEN)
-    x_val, y_val, _ = load_split("val", MAX_LEN)
+    x_train, y_train, _ = load_split("train", args.max_len)
+    x_val, y_val, _ = load_split("val", args.max_len)
 
     train_loader = DataLoader(
         TensorDataset(x_train, y_train), batch_size=args.batch_size, shuffle=True
@@ -125,7 +127,7 @@ def main() -> None:
     val_loader = DataLoader(TensorDataset(x_val, y_val), batch_size=args.batch_size)
 
     model = ConditionalVAE(
-        max_len=MAX_LEN, latent_dim=args.latent_dim, hidden_dim=args.hidden_dim,
+        max_len=args.max_len, latent_dim=args.latent_dim, hidden_dim=args.hidden_dim,
         dropout=args.dropout,
     ).to(device)
     n_params = sum(p.numel() for p in model.parameters())
@@ -213,7 +215,7 @@ def main() -> None:
     OUTPUTS.mkdir(parents=True, exist_ok=True)
     torch.save(
         {"state_dict": model.state_dict(),
-         "config": {"max_len": MAX_LEN, "latent_dim": args.latent_dim,
+         "config": {"max_len": args.max_len, "latent_dim": args.latent_dim,
                     "hidden_dim": args.hidden_dim, "dropout": args.dropout}},
         OUTPUTS / args.save_as,
     )

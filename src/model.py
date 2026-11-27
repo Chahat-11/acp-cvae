@@ -67,6 +67,11 @@ class ConditionalVAE(nn.Module):
         condition_dim = latent_dim + label_dim
 
         # ---------------- decoder:  [previous residue, z, y] -> next residue ----
+        # We tried adding a learned position embedding here. It helped a lot on
+        # the earlier NON-autoregressive decoder (train 78% -> 91%) but made
+        # things slightly worse here (free-running 55% -> 53%): an autoregressive
+        # decoder already knows roughly where it is from the previous residue, so
+        # the embedding was spare capacity the model spent on memorising.
         self.latent_to_hidden = nn.Linear(condition_dim, hidden_dim)
         self.decoder_rnn = nn.GRU(
             embed_dim + condition_dim, hidden_dim, batch_first=True
@@ -122,7 +127,8 @@ class ConditionalVAE(nn.Module):
         conditioned = self.condition(z, y)                      # [B, cond]
         hidden = torch.tanh(self.latent_to_hidden(conditioned)).unsqueeze(0)
 
-        positions = conditioned.unsqueeze(1).expand(-1, self.max_len, -1)
+        # the same [z, y] handed to the decoder at every step
+        steps = conditioned.unsqueeze(1).expand(-1, self.max_len, -1)
 
         if x is not None:
             # shift right: the input at step t is the true residue at t-1
@@ -136,7 +142,7 @@ class ConditionalVAE(nn.Module):
                 inputs = inputs.masked_fill(drop, UNK)
 
             embedded = self.embedding(inputs)                   # [B, L, embed]
-            rnn_input = torch.cat([embedded, positions], dim=2)
+            rnn_input = torch.cat([embedded, steps], dim=2)
             output, _ = self.decoder_rnn(rnn_input, hidden)
             return self.to_logits(self.dropout(output))
 
@@ -145,7 +151,7 @@ class ConditionalVAE(nn.Module):
         collected = []
         for step in range(self.max_len):
             embedded = self.embedding(token)                    # [B, 1, embed]
-            rnn_input = torch.cat([embedded, positions[:, step:step + 1]], dim=2)
+            rnn_input = torch.cat([embedded, steps[:, step:step + 1]], dim=2)
             output, hidden = self.decoder_rnn(rnn_input, hidden)
             logits = self.to_logits(output)                     # [B, 1, V]
             collected.append(logits)
@@ -231,13 +237,13 @@ class ConditionalVAE(nn.Module):
         """Free-running decode, sampling one residue at a time."""
         conditioned = self.condition(z, y)
         hidden = torch.tanh(self.latent_to_hidden(conditioned)).unsqueeze(0)
-        positions = conditioned.unsqueeze(1)
+        condition_step = conditioned.unsqueeze(1)
 
         token = torch.full((len(z), 1), BOS, device=z.device, dtype=torch.long)
         collected = []
         for _ in range(self.max_len):
             embedded = self.embedding(token)
-            rnn_input = torch.cat([embedded, positions], dim=2)
+            rnn_input = torch.cat([embedded, condition_step], dim=2)
             output, hidden = self.decoder_rnn(rnn_input, hidden)
             logits = self.to_logits(output).squeeze(1) / temperature
 

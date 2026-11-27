@@ -72,7 +72,7 @@ def main() -> None:
     model.load_state_dict(checkpoint["state_dict"])
     model.eval()
 
-    x, y, df = load_split("train", MAX_LEN)
+    x, y, df = load_split("train", config["max_len"])
     actives = df[df["label"] == 1]["sequence"].tolist()
     active_set = set(actives)
     templates = x[(y.squeeze(1) == 1)][:args.n]

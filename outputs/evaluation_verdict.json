@@ -1,77 +1,77 @@
 {
-  "checkpoint": "cvae_ar.pt",
-  "conditioning_gap": 0.1308,
-  "baseline_gap": 0.0823,
+  "checkpoint": "cvae_pos40.pt",
+  "conditioning_gap": 0.1048,
+  "baseline_gap": 0.0734,
   "summary": [
     {
       "set": "cvae_y1",
-      "n_scored": 397,
-      "mean_score": 0.6343,
-      "median_score": 0.62,
-      "pct_active_0.5": 74.1,
-      "pct_strong_0.8": 23.2,
-      "mean_charge": 3.52,
-      "mean_hydrophobicity": 0.21
+      "n_scored": 400,
+      "mean_score": 0.5413,
+      "median_score": 0.51,
+      "pct_active_0.5": 54.5,
+      "pct_strong_0.8": 11.8,
+      "mean_charge": 3.45,
+      "mean_hydrophobicity": 0.24
     },
     {
       "set": "cvae_y1_screened",
-      "n_scored": 399,
-      "mean_score": 0.661,
-      "median_score": 0.65,
-      "pct_active_0.5": 79.2,
-      "pct_strong_0.8": 26.8,
-      "mean_charge": 3.63,
-      "mean_hydrophobicity": 0.19
+      "n_scored": 398,
+      "mean_score": 0.5449,
+      "median_score": 0.52,
+      "pct_active_0.5": 54.5,
+      "pct_strong_0.8": 11.8,
+      "mean_charge": 3.28,
+      "mean_hydrophobicity": 0.29
     },
     {
       "set": "cvae_analogue",
       "n_scored": 400,
-      "mean_score": 0.8304,
-      "median_score": 0.94,
-      "pct_active_0.5": 90.5,
-      "pct_strong_0.8": 64.8,
-      "mean_charge": 3.49,
-      "mean_hydrophobicity": 0.19
+      "mean_score": 0.7551,
+      "median_score": 0.795,
+      "pct_active_0.5": 82.5,
+      "pct_strong_0.8": 50.0,
+      "mean_charge": 3.53,
+      "mean_hydrophobicity": 0.21
     },
     {
       "set": "cvae_y0",
       "n_scored": 400,
-      "mean_score": 0.5035,
-      "median_score": 0.48,
-      "pct_active_0.5": 46.0,
-      "pct_strong_0.8": 9.2,
-      "mean_charge": 3.15,
+      "mean_score": 0.4365,
+      "median_score": 0.42,
+      "pct_active_0.5": 31.0,
+      "pct_strong_0.8": 1.2,
+      "mean_charge": 3.3,
       "mean_hydrophobicity": 0.16
     },
     {
       "set": "baseline_random",
-      "n_scored": 393,
-      "mean_score": 0.552,
-      "median_score": 0.55,
-      "pct_active_0.5": 63.4,
-      "pct_strong_0.8": 4.3,
-      "mean_charge": 3.33,
-      "mean_hydrophobicity": 0.32
+      "n_scored": 398,
+      "mean_score": 0.4679,
+      "median_score": 0.445,
+      "pct_active_0.5": 36.4,
+      "pct_strong_0.8": 3.5,
+      "mean_charge": 3.34,
+      "mean_hydrophobicity": 0.18
     },
     {
       "set": "baseline_scrambled",
-      "n_scored": 499,
-      "mean_score": 0.6488,
-      "median_score": 0.61,
-      "pct_active_0.5": 74.1,
-      "pct_strong_0.8": 29.1,
+      "n_scored": 656,
+      "mean_score": 0.5821,
+      "median_score": 0.53,
+      "pct_active_0.5": 57.5,
+      "pct_strong_0.8": 21.6,
       "mean_charge": 3.41,
-      "mean_hydrophobicity": 0.27
+      "mean_hydrophobicity": 0.19
     },
     {
       "set": "real_actives",
-      "n_scored": 499,
+      "n_scored": 656,
       "mean_score": 0.9965,
       "median_score": 1.0,
       "pct_active_0.5": 100.0,
       "pct_strong_0.8": 100.0,
       "mean_charge": 3.41,
-      "mean_hydrophobicity": 0.27
+      "mean_hydrophobicity": 0.19
     }
   ]
 }

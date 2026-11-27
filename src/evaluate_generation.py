@@ -101,7 +101,7 @@ def main() -> None:
     model.eval()
     print(f"Checkpoint: {args.checkpoint} (latent {config['latent_dim']})\n")
 
-    x_train, y_train, train_df = load_split("train", MAX_LEN)
+    x_train, y_train, train_df = load_split("train", config["max_len"])
     actives = train_df[train_df["label"] == 1]["sequence"].tolist()
 
     # Scrambled real actives: identical composition, random order. This is the

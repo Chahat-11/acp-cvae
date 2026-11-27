@@ -158,7 +158,7 @@ def main() -> None:
     print(f"Loaded {args.checkpoint} (latent {config['latent_dim']})\n")
 
     print("Loading training peptides (for the novelty check)")
-    _, _, train_df = load_split("train", MAX_LEN)
+    _, _, train_df = load_split("train", config["max_len"])
     actives = train_df[train_df["label"] == 1]["sequence"].tolist()
     print()
 

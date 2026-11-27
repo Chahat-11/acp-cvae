@@ -88,6 +88,79 @@ The activity classifier was added back after measuring that conditioning did
 nothing without it. It is the `λ·L_act` term in the literature review's
 equation 8.
 
+## Phase 4 — two attempts to raise reconstruction, both negative
+
+Reconstruction sat at 55–56% free-running, well short of the charter's 85%
+target. We tried the two changes most likely to help. **Neither worked**, and
+both are reported here because the negative results are informative.
+
+### Attempt 1 — restore the positional embedding
+
+The earlier non-autoregressive decoder gained a lot from a learned position
+embedding (train 78% → 91%). We added it back to the autoregressive decoder.
+
+| max_len 25 | without | with |
+|---|---|---|
+| train | 96.4–96.6% | 97.6% |
+| val, free-running | 55.0–56.2% | **53.2%** |
+| active latent units | 27–28 / 32 | 25 / 32 |
+
+**Worse.** Train accuracy rose while validation fell — the embedding was spare
+capacity the model spent on memorising. An autoregressive decoder already knows
+roughly where it is from the previous residue, so position information is
+largely redundant. Reverted.
+
+### Attempt 2 — raise max_len to 40 for 53% more data
+
+851 → ~1,300 training peptides (502 → 659 actives).
+
+| | max_len 25 | max_len 40 |
+|---|---|---|
+| val, free-running | 53.2% | 55.4% |
+| active latent units | 25 / 32 | 31 / 32 |
+
+Better *within* the positional-embedding arm, so more data did help a little.
+But the comparison that matters is against the baselines, and **AntiCP scores
+longer peptides lower across the board**, so the raw numbers are not comparable
+between the two caps — the baselines moved too:
+
+| | max_len 25 | max_len 40 |
+|---|---|---|
+| cVAE y=1 | 0.634 | 0.541 |
+| random baseline | 0.552 | 0.468 |
+| scrambled real | 0.649 | 0.582 |
+
+Relative to the baselines, every gap got **worse**:
+
+| | max_len 25 | max_len 40 |
+|---|---|---|
+| y=1 − random | +0.082 | +0.073 |
+| y=1 − scrambled | −0.015 | −0.041 |
+| conditioning gap | +0.131 | +0.105 |
+
+So the extra data did not pay for the harder modelling problem. **We kept
+max_len = 25**, which also means the original choice to follow HydrAMP was the
+right one.
+
+### What this tells us
+
+Free-running reconstruction landed between **53% and 56% in every single
+configuration** we tried — with and without positional embedding, at 25 and at
+40 residues, across four training runs. That consistency says the ceiling is
+not the architecture and not the length cap. It is most likely the **diversity
+of 502 training peptides**.
+
+The remaining options are therefore the expensive ones: a pretrained protein
+language model encoder (ESM-2, as our literature review §4.6 recommends), free
+bits, or scheduled sampling. None is a quick fix.
+
+This also strengthens the main methodological finding: reconstruction accuracy
+moved from 53% to 56% across these runs while the conditioning gap moved from
++0.105 to +0.131, and the two did not track each other. **Reconstruction
+accuracy is a poor proxy for generation quality.**
+
+---
+
 ## Phase 3 — two-classifier consensus
 
 The charter requires candidates confirmed by "at least two different

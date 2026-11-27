@@ -112,7 +112,7 @@ def main() -> None:
     ).to(device)
     model.load_state_dict(checkpoint["state_dict"])
 
-    x, y, df = load_split(args.split, MAX_LEN)
+    x, y, df = load_split(args.split, config["max_len"])
     labels = y.squeeze(1).numpy().astype(int)
 
     z = encode_all(model, x, device)
