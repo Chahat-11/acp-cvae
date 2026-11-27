@@ -14,3 +14,6 @@ __pycache__/
 
 # Trained ESM-2 head (regenerate with: python src/esm_classifier.py)
 outputs/esm_classifier.pkl
+
+# Overleaf bundle (rebuild with the command in paper/WRITING_NOTES.md)
+paper/SLgroup_20_overleaf.zip
