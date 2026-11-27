@@ -108,15 +108,59 @@ Fine-tuning an 8M-parameter language model on 851 examples would overfit at once
 
 ### Standalone performance
 
-| | |
-|---|---|
-| held-out accuracy | 0.789 |
-| **held-out ROC-AUC** | **0.824** |
-| held-out MCC | +0.551 |
+Held-out set: **204 peptides — 125 truly active, 79 truly inactive.**
 
-**This meets the project charter's "ROC-AUC ≥ 0.80" criterion**, which we had
-previously recorded as not applicable after the scope change. Embedding 851
-peptides takes 3 seconds; training the head is instant.
+**ROC-AUC = 0.824.** This is threshold-free: it is the probability that a
+randomly chosen active peptide scores above a randomly chosen inactive one.
+0.5 would be a coin flip. **It meets the project charter's "ROC-AUC ≥ 0.80"
+criterion**, which we had previously recorded as not applicable after the scope
+change.
+
+Everything else depends on where the cutoff is put, so we report both the usual
+0.5 and the stricter 0.8 we actually shortlist with:
+
+| | cutoff 0.5 | cutoff 0.8 |
+|---|---|---|
+| accuracy | 0.789 | 0.696 |
+| **precision** | 0.815 | **0.854** |
+| **recall** | **0.848** | 0.608 |
+| F1 | 0.831 | 0.710 |
+| MCC | +0.551 | +0.436 |
+
+Confusion matrix at cutoff 0.5:
+
+| | truth: active | truth: inactive |
+|---|---|---|
+| **predicted active** | 106 (true positive) | 24 (false positive) |
+| **predicted inactive** | 19 (false negative) | 55 (true negative) |
+
+Reading these in plain terms:
+
+- **Precision** — when it says "active", how often is that true. At 0.5 it is
+  right 106 times out of 130, so 81.5%.
+- **Recall** — of the peptides that really are active, how many it finds. At
+  0.5 it catches 106 of 125, so 84.8%.
+- **Accuracy** — how often it is right overall, 161 of 204.
+
+### Why we accept the lower recall
+
+Raising the cutoff from 0.5 to 0.8 makes a "yes" more trustworthy (precision
+0.815 → 0.854) but the model now misses **49 of 125** real actives instead of
+19 (recall 0.848 → 0.608).
+
+That trade is deliberate. The shortlist exists to decide what a laboratory
+should synthesise, and the two errors do not cost the same:
+
+- a **false positive** means someone synthesises a dud — wasted money and time
+- a **false negative** means one good peptide is missed — but the search space
+  holds about 10²⁶ others
+
+So precision is the metric that matters here, and this is the same reason we
+require **all three** classifiers to agree: the consensus deliberately spends
+recall to buy precision. It is also why the consensus rejects 31.5% of real
+actives, reported above — that figure is this trade-off, measured.
+
+Embedding 851 peptides takes 3 seconds; training the head is instant.
 
 ### It is order-aware, which the others are not
 

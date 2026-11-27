@@ -242,9 +242,21 @@ following UniDL4BioPep: at this dataset size a wider embedding adds
 dimensionality faster than signal, and fine-tuning an 8M-parameter model on 851
 examples would overfit immediately.
 
-| held-out accuracy | held-out ROC-AUC | held-out MCC |
+Held-out set: 204 peptides (125 active, 79 inactive). **ROC-AUC = 0.824**,
+which is threshold-free and meets the charter's ≥ 0.80 bar.
+
+| | cutoff 0.5 | cutoff 0.8 (what we shortlist with) |
 |---|---|---|
-| 0.789 | **0.824** | +0.551 |
+| accuracy | 0.789 | 0.696 |
+| **precision** — can we trust a "yes"? | 0.815 | **0.854** |
+| **recall** — did it miss any? | **0.848** | 0.608 |
+| F1 | 0.831 | 0.710 |
+| MCC | +0.551 | +0.436 |
+
+We deliberately choose precision over recall. The shortlist decides what a lab
+synthesises: a false positive wastes a synthesis, a false negative just means
+one missed candidate out of ~10²⁶. That is also why we require all three
+classifiers to agree — the consensus spends recall to buy precision.
 
 Because the embeddings are *contextual*, this classifier is **order-aware** —
 it is the only one of the three that responds to shuffling in a way AntiCP's

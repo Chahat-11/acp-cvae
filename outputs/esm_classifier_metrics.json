@@ -4,7 +4,30 @@
   "embedding_dim": 320,
   "n_train": 851,
   "n_val": 204,
-  "val_accuracy": 0.7892,
+  "n_val_active": 125,
   "val_roc_auc": 0.8237,
-  "val_mcc": 0.5514
+  "at_0.5": {
+    "threshold": 0.5,
+    "true_positives": 106,
+    "false_positives": 24,
+    "false_negatives": 19,
+    "true_negatives": 55,
+    "accuracy": 0.7892,
+    "precision": 0.8154,
+    "recall": 0.848,
+    "f1": 0.8314,
+    "mcc": 0.5514
+  },
+  "at_0.8": {
+    "threshold": 0.8,
+    "true_positives": 76,
+    "false_positives": 13,
+    "false_negatives": 49,
+    "true_negatives": 66,
+    "accuracy": 0.6961,
+    "precision": 0.8539,
+    "recall": 0.608,
+    "f1": 0.7103,
+    "mcc": 0.4356
+  }
 }

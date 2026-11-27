@@ -130,7 +130,10 @@ def build_head(kind: str):
 
 
 def train(args) -> None:
-    from sklearn.metrics import accuracy_score, matthews_corrcoef, roc_auc_score
+    from sklearn.metrics import (
+        accuracy_score, confusion_matrix, f1_score, matthews_corrcoef,
+        precision_score, recall_score, roc_auc_score,
+    )
 
     device = pick_device()
     print(f"Loading {args.model} (frozen) on {device}")
@@ -156,24 +159,56 @@ def train(args) -> None:
     pipeline.fit(X_train, y_train)
 
     probabilities = pipeline.predict_proba(X_val)[:, 1]
-    predictions = (probabilities >= 0.5).astype(int)
 
+    def at(threshold: float) -> dict:
+        """Precision and recall depend on where you put the cutoff, so we
+        report both at the usual 0.5 and at the stricter 0.8 we actually use
+        for shortlisting candidates."""
+        predicted = (probabilities >= threshold).astype(int)
+        tn, fp, fn, tp = confusion_matrix(y_val, predicted).ravel()
+        return {
+            "threshold": threshold,
+            "true_positives": int(tp), "false_positives": int(fp),
+            "false_negatives": int(fn), "true_negatives": int(tn),
+            "accuracy": round(float(accuracy_score(y_val, predicted)), 4),
+            "precision": round(float(precision_score(y_val, predicted)), 4),
+            "recall": round(float(recall_score(y_val, predicted)), 4),
+            "f1": round(float(f1_score(y_val, predicted)), 4),
+            "mcc": round(float(matthews_corrcoef(y_val, predicted)), 4),
+        }
+
+    half, strict = at(0.5), at(0.8)
     metrics = {
         "model": args.model,
         "head": args.head,
         "embedding_dim": int(X_train.shape[1]),
         "n_train": int(len(y_train)),
         "n_val": int(len(y_val)),
-        "val_accuracy": round(float(accuracy_score(y_val, predictions)), 4),
+        "n_val_active": int(y_val.sum()),
+        # ROC-AUC is threshold-free: it asks whether the RANKING is right,
+        # which is what we actually use the classifier for.
         "val_roc_auc": round(float(roc_auc_score(y_val, probabilities)), 4),
-        "val_mcc": round(float(matthews_corrcoef(y_val, predictions)), 4),
+        "at_0.5": half,
+        "at_0.8": strict,
     }
 
-    print(f"\n  held-out accuracy   {metrics['val_accuracy']:.3f}")
-    print(f"  held-out ROC-AUC    {metrics['val_roc_auc']:.3f}")
-    print(f"  held-out MCC        {metrics['val_mcc']:+.3f}")
+    print(f"\n  held-out set: {len(y_val)} peptides "
+          f"({int(y_val.sum())} active, {int((y_val == 0).sum())} inactive)")
+    print(f"  ROC-AUC (threshold-free)  {metrics['val_roc_auc']:.3f}")
     if metrics["val_roc_auc"] >= 0.80:
-        print("  (meets the project charter's ROC-AUC >= 0.80 bar)")
+        print("    meets the project charter's ROC-AUC >= 0.80 bar")
+
+    print(f"\n  {'':<12} {'cutoff 0.5':>11} {'cutoff 0.8':>11}")
+    for key, name in [("accuracy", "accuracy"), ("precision", "precision"),
+                      ("recall", "recall"), ("f1", "F1"), ("mcc", "MCC")]:
+        print(f"  {name:<12} {half[key]:>11.3f} {strict[key]:>11.3f}")
+
+    print(f"\n  At 0.8 -- the cutoff we shortlist with -- precision rises to "
+          f"{strict['precision']:.3f}")
+    print(f"  but recall falls to {strict['recall']:.3f}, so it misses "
+          f"{strict['false_negatives']} of {int(y_val.sum())} real actives.")
+    print("  That trade is deliberate: a false positive wastes a lab synthesis,")
+    print("  a false negative just means one missed candidate among many.")
 
     OUTPUTS.mkdir(parents=True, exist_ok=True)
     with open(MODEL_PATH, "wb") as fh:
