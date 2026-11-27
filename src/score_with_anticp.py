@@ -1,7 +1,34 @@
-"""Score generated peptides with AntiCP 2.0 and rank them.
+"""Score generated peptides with TWO classifiers and keep only those both accept.
 
-We do not train our own activity classifier. AntiCP 2.0 is a published,
-peer-reviewed predictor and we use it as-is.
+We do not train our own activity classifier. AntiCP 2.0 ships two, and we use
+both as-is:
+
+  model 1  SVM on DIPEPTIDE composition (400 features: adjacent residue pairs)
+           trained to separate anticancer peptides from antimicrobial ones
+  model 2  SVM on AMINO-ACID composition (20 features: residue counts)
+           trained to separate anticancer peptides from random peptides
+
+They are genuinely different opinions, not one model twice: different feature
+spaces, different training negatives, and their scores correlate only 0.49 on
+our output. A peptide only makes the final list if BOTH score it >= 0.8.
+
+What each one contributes:
+  model 1 is sensitive to ORDER, because dipeptide counts change when you
+          shuffle a sequence
+  model 2 is sensitive to COMPOSITION only. Amino-acid counts are
+          permutation-invariant, so model 2 sees IDENTICAL features for a
+          peptide and any shuffling of it. It cannot detect scrambling at all
+          -- we measured this: it accepts 100% of scrambled real peptides.
+
+So model 2 is not a check on structure; it is a check that the composition is
+right. That is still worth having. Requiring both to agree cuts the pass rate
+on random composition-matched peptides from 3.9% to 2.2%, while keeping 21.9%
+of our generated peptides -- roughly a tenfold enrichment.
+
+Honest limitations: both models come from the same lab and share the same
+positive training set, so this is weaker independence than two unrelated
+predictors. And because model 2 is order-blind, consensus does not fix the
+fact that scrambled real peptides still pass at 29.1%.
 
 Two awkward things about the standalone tool, both handled here:
 
@@ -87,43 +114,66 @@ def main() -> None:
     if not args.fasta.exists():
         sys.exit(f"No candidates found at {args.fasta}. Run src/generate.py first.")
 
-    print(f"Scoring {args.fasta.name} with AntiCP 2.0 (model 1: ACP vs AMP)")
-    scores = run_anticp(args.fasta, OUTPUTS / "anticp_raw.csv",
-                        args.anticp_dir, args.anticp_python)
+    print("Scoring with BOTH AntiCP 2.0 models")
+    print("  model 1: dipeptide composition, trained ACP vs AMP")
+    print("  model 2: amino-acid composition, trained ACP vs random peptides")
+
+    scores_1 = run_anticp(args.fasta, OUTPUTS / "anticp_raw_m1.csv",
+                          args.anticp_dir, args.anticp_python, model=1)
+    scores_2 = run_anticp(args.fasta, OUTPUTS / "anticp_raw_m2.csv",
+                          args.anticp_dir, args.anticp_python, model=2)
 
     candidates = pd.read_csv(args.candidates)
-    merged = candidates.merge(
-        scores[["Sequence", "Score", "Prediction"]],
-        left_on="sequence", right_on="Sequence", how="left",
-    ).drop(columns=["Sequence"])
+    merged = (
+        candidates
+        .merge(scores_1[["Sequence", "Score"]].rename(columns={"Score": "score_m1"}),
+               left_on="sequence", right_on="Sequence", how="left").drop(columns=["Sequence"])
+        .merge(scores_2[["Sequence", "Score"]].rename(columns={"Score": "score_m2"}),
+               left_on="sequence", right_on="Sequence", how="left").drop(columns=["Sequence"])
+    )
 
-    skipped = merged["Score"].isna().sum()
+    skipped = merged[["score_m1", "score_m2"]].isna().any(axis=1).sum()
     if skipped:
-        print(f"  {skipped} peptide(s) were not scored "
+        print(f"\n  {skipped} peptide(s) were not scored by both "
               f"(AntiCP 2.0 skips anything under 5 residues)")
-    merged = merged.dropna(subset=["Score"])
+    merged = merged.dropna(subset=["score_m1", "score_m2"])
 
-    merged = merged.sort_values("Score", ascending=False).reset_index(drop=True)
+    # CONSENSUS. A candidate is only as good as its WEAKER score, so we take the
+    # minimum of the two. Ranking by the minimum means a peptide cannot reach the
+    # top of the list unless BOTH classifiers like it -- one enthusiastic model
+    # cannot carry it. This is what the charter means by "at least two different
+    # classifiers must agree".
+    merged["consensus"] = merged[["score_m1", "score_m2"]].min(axis=1)
+    merged["agree"] = (merged["score_m1"] >= 0.8) & (merged["score_m2"] >= 0.8)
+
+    merged = merged.sort_values("consensus", ascending=False).reset_index(drop=True)
     merged.insert(0, "rank", merged.index + 1)
     merged.to_csv(OUTPUTS / "ranked_candidates.csv", index=False)
 
-    active = merged[merged["Score"] >= args.threshold]
-    strong = merged[merged["Score"] >= 0.8]
+    n = len(merged)
+    both_half = int(((merged["score_m1"] >= 0.5) & (merged["score_m2"] >= 0.5)).sum())
+    both_strong = int(merged["agree"].sum())
 
-    print(f"\n  scored          {len(merged)}")
-    print(f"  mean score      {merged['Score'].mean():.3f}")
-    print(f"  >= {args.threshold} (active)  {len(active)} "
-          f"({100 * len(active) / max(1, len(merged)):.1f}%)")
-    print(f"  >= 0.8 (strong) {len(strong)} "
-          f"({100 * len(strong) / max(1, len(merged)):.1f}%)")
+    print(f"\n  scored by both          {n}")
+    print(f"  mean, model 1           {merged['score_m1'].mean():.3f}")
+    print(f"  mean, model 2           {merged['score_m2'].mean():.3f}")
+    print(f"  correlation             {merged['score_m1'].corr(merged['score_m2']):.3f}"
+          f"   (low = genuinely different opinions)")
+    print(f"\n  model 1 alone >= 0.8    {int((merged['score_m1'] >= 0.8).sum())}")
+    print(f"  model 2 alone >= 0.8    {int((merged['score_m2'] >= 0.8).sum())}")
+    print(f"  BOTH >= 0.5             {both_half} "
+          f"({100 * both_half / max(1, n):.1f}%)")
+    print(f"  BOTH >= 0.8  (final)    {both_strong} "
+          f"({100 * both_strong / max(1, n):.1f}%)")
 
-    print("\nTOP 15 CANDIDATES")
-    top = merged.head(15)
-    print(top[["rank", "sequence", "length", "net_charge",
-               "hydrophobicity", "max_similarity_to_train", "Score"]]
-          .to_string(index=False))
+    print("\nTOP 15 BY CONSENSUS")
+    print(merged.head(15)[["rank", "sequence", "length", "net_charge",
+                           "max_similarity_to_train", "score_m1", "score_m2",
+                           "consensus"]].to_string(index=False))
 
     print(f"\nWrote outputs/ranked_candidates.csv")
+    print(f"FINAL ANSWER: {both_strong} novel peptides that BOTH classifiers "
+          f"score >= 0.8")
 
 
 if __name__ == "__main__":

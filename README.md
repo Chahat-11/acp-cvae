@@ -229,10 +229,26 @@ Everything else in that file is *checking*:
   nothing about their order. If the cVAE cannot beat it, it has not learned
   anything about sequence.
 
-### Step 6 — Scoring (`src/score_with_anticp.py`)
+### Step 6 — Scoring with two classifiers (`src/score_with_anticp.py`)
 
-AntiCP 2.0, unchanged, model 1 (ACP vs AMP — matching our dataset). Candidates
-are ranked by its score.
+AntiCP 2.0 ships **two** models and we use both, unchanged. A peptide only
+reaches the final list if **both** score it ≥ 0.8.
+
+| | features | trained to separate |
+|---|---|---|
+| model 1 | dipeptide composition (400 adjacent pairs) | ACP vs antimicrobial |
+| model 2 | amino-acid composition (20 counts) | ACP vs random peptides |
+
+They are genuinely different opinions — different feature spaces, different
+negatives, and their scores correlate only **0.49** on our output. Candidates
+are ranked by the **minimum** of the two, so one enthusiastic model cannot
+carry a peptide to the top.
+
+**What each contributes.** Model 1 is sensitive to *order* (shuffling changes
+dipeptide counts). Model 2 is sensitive to *composition* only — amino-acid
+counts are permutation-invariant, so it sees identical features for a peptide
+and any shuffling of it, and accepts 100% of scrambled peptides. It is a check
+that the composition is right, not that the structure is.
 
 ### Step 7 — Latent analysis (`src/latent_analysis.py`)
 
@@ -308,8 +324,26 @@ Or open `notebooks/pipeline.ipynb`, which runs all of it with explanations.
 
 ## Where it stands
 
-**Final shortlist: 524 novel candidate peptides, 142 of them scoring ≥ 0.8**,
-generated with no template and no dataset at generation time.
+**Final shortlist: 524 novel candidate peptides, 115 of which BOTH classifiers
+score ≥ 0.8**, generated with no template and no dataset at generation time.
+
+### Does requiring two classifiers to agree actually help?
+
+Pass rate at the ≥ 0.8 consensus bar:
+
+| Set | model 1 | model 2 | **both** |
+|---|---|---|---|
+| random, same composition | 3.9% | 38.9% | **2.2%** |
+| **our generated peptides** | 27.1% | 58.4% | **21.9%** |
+| real peptides, scrambled | 29.1% | 100% | **29.1%** |
+| real peptides | 100% | 100% | **100%** |
+
+Yes — consensus cuts the random false-positive rate to **2.2%** while keeping
+**21.9%** of our output, roughly a **tenfold enrichment**.
+
+It does *not* fix the scrambled-peptide problem (29.1% still pass), and we know
+exactly why: model 2 is order-blind by construction, so it cannot detect
+scrambling.
 
 Generation quality — 99.8% valid, 99.7% unique, 87.8% novel, 9 exact copies out
 of 600. Scored by AntiCP 2.0:

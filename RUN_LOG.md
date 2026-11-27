@@ -64,6 +64,45 @@ The activity classifier was added back after measuring that conditioning did
 nothing without it. It is the `λ·L_act` term in the literature review's
 equation 8.
 
+## Phase 3 — two-classifier consensus
+
+The charter requires candidates confirmed by "at least two different
+classifiers". AntiCP 2.0 ships two, so we use both rather than training one:
+
+| | features | negatives | mean on our output | ≥ 0.8 |
+|---|---|---|---|---|
+| model 1 | dipeptide composition (400) | antimicrobial peptides | 0.655 | 142 |
+| model 2 | amino-acid composition (20) | random peptides | 0.786 | 306 |
+
+Their scores correlate **0.487** — different opinions, not one model twice.
+Candidates are ranked by the **minimum** of the two.
+
+**Result: 115 novel peptides that both models score ≥ 0.8** (charter asked for
+at least 20).
+
+### Is the consensus discriminative?
+
+Pass rate at both ≥ 0.8:
+
+| Set | model 1 | model 2 | both |
+|---|---|---|---|
+| random, same composition | 3.9% | 38.9% | **2.2%** |
+| our generated peptides | 27.1% | 58.4% | **21.9%** |
+| scrambled real actives | 29.1% | **100%** | **29.1%** |
+| real actives | 100% | 100% | 100% |
+
+Consensus cuts the random pass rate from 3.9% to 2.2% while retaining 21.9% of
+our output — about a tenfold enrichment over random.
+
+**But model 2 accepts 100% of scrambled real peptides, and that is structural.**
+Amino-acid composition is permutation-invariant: shuffling a peptide does not
+change its residue counts, so model 2 receives *identical* features for a
+peptide and any shuffling of it. It is incapable of detecting scrambling. So
+consensus does not close the scrambled-peptide gap — model 1 is the only one of
+the two that sees order at all.
+
+---
+
 ## Phase 2 — rebuilding the decoder (this is what fixed it)
 
 The results in Phase 1 below were poor. The diagnosis was the decoder: it was
