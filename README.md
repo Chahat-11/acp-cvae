@@ -324,8 +324,14 @@ Or open `notebooks/pipeline.ipynb`, which runs all of it with explanations.
 
 ## Where it stands
 
-**Final shortlist: 524 novel candidate peptides, 115 of which BOTH classifiers
-score ≥ 0.8**, generated with no template and no dataset at generation time.
+**Final shortlist: ~520 novel candidate peptides, of which roughly 100 are
+accepted by BOTH classifiers at ≥ 0.8**, generated with no template and no
+dataset at generation time.
+
+Numbers are given as ranges where we have them: the pipeline was run twice with
+the same seed, and Apple's MPS backend is not bit-deterministic, so the two runs
+differ slightly. See [RUN_LOG.md](RUN_LOG.md) for both. Treat differences under
+about 15% as noise.
 
 ### Does requiring two classifiers to agree actually help?
 

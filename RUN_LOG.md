@@ -2,6 +2,30 @@
 
 Everything below was actually executed. The numbers are real.
 
+## About the ranges in this document
+
+The final pipeline was run **twice** with the same seed (42): once from the
+command line, once end to end through `notebooks/pipeline.ipynb`. The two runs
+do not agree exactly, because training runs on Apple's MPS backend, which does
+not guarantee bit-identical floating-point reductions between runs. Same code,
+same seed, slightly different weights.
+
+We report both as a range rather than picking the flattering one. It is in
+effect an accidental second seed, and it is the only variance estimate we have,
+so it also tells us which differences are meaningful:
+
+| Quantity | run 1 | run 2 | read |
+|---|---|---|---|
+| Conditioning gap | +0.118 | +0.131 | **robust** — large in both |
+| Consensus candidates (both ≥ 0.8) | 115 | 97 | **±15%** — quote as "roughly 100" |
+| Free-running reconstruction | 55.0% | 56.2% | stable |
+| Adjusted Rand index | 0.052 | 0.079 | both ≈ 0; conclusion unchanged |
+| Model 1 / model 2 correlation | 0.487 | 0.559 | ≈ 0.5 either way |
+
+Anything that differs by less than roughly 15% between the two runs should not
+be treated as a real effect. Single-seed differences smaller than that — for
+example screening threshold 0.9 vs 0.99 — are not distinguishable from noise.
+
 ## Environment
 
 | Step | Result |
@@ -71,14 +95,14 @@ classifiers". AntiCP 2.0 ships two, so we use both rather than training one:
 
 | | features | negatives | mean on our output | ≥ 0.8 |
 |---|---|---|---|---|
-| model 1 | dipeptide composition (400) | antimicrobial peptides | 0.655 | 142 |
-| model 2 | amino-acid composition (20) | random peptides | 0.786 | 306 |
+| model 1 | dipeptide composition (400) | antimicrobial peptides | 0.637–0.655 | 108–142 |
+| model 2 | amino-acid composition (20) | random peptides | 0.773–0.786 | 288–306 |
 
-Their scores correlate **0.487** — different opinions, not one model twice.
+Their scores correlate **0.49–0.56** — different opinions, not one model twice.
 Candidates are ranked by the **minimum** of the two.
 
-**Result: 115 novel peptides that both models score ≥ 0.8** (charter asked for
-at least 20).
+**Result: 97–115 novel peptides that both models score ≥ 0.8** (charter asked
+for at least 20). Quote this as "roughly 100".
 
 ### Is the consensus discriminative?
 
@@ -87,12 +111,13 @@ Pass rate at both ≥ 0.8:
 | Set | model 1 | model 2 | both |
 |---|---|---|---|
 | random, same composition | 3.9% | 38.9% | **2.2%** |
-| our generated peptides | 27.1% | 58.4% | **21.9%** |
+| our generated peptides | 20.7–27.1% | 55.2–58.4% | **18.6–21.9%** |
 | scrambled real actives | 29.1% | **100%** | **29.1%** |
 | real actives | 100% | 100% | 100% |
 
-Consensus cuts the random pass rate from 3.9% to 2.2% while retaining 21.9% of
-our output — about a tenfold enrichment over random.
+Consensus cuts the random pass rate from 3.9% to 2.2% while retaining about 20%
+of our output — roughly a tenfold enrichment over random. (Baselines were scored
+once; only the generated sets differ between runs.)
 
 **But model 2 accepts 100% of scrambled real peptides, and that is structural.**
 Amino-acid composition is permutation-invariant: shuffling a peptide does not
@@ -117,10 +142,11 @@ never build the local motifs that carry activity. Four changes:
 | **Latent screening** | sample `z` from the prior, keep only those the activity head rates as active. Needs no dataset, so generation stays self-contained |
 | **Analogue mode** | HydrAMP's other mode: encode a real active, drift the latent, decode |
 
-600 epochs, latent 32, hidden 256, β=0.2, λ=5, word dropout 0.3, 344 seconds.
+600 epochs, latent 32, hidden 256, β=0.2, λ=5, word dropout 0.3, 290–344 seconds.
 
-Final: train 96.6% (teacher-forced), val 58.7% (teacher-forced),
-**val 55.0% (free-running)**, activity acc 77.6%, KL 26.0, 28/32 active units.
+Final, across both runs: train 96.4–96.6% (teacher-forced), val 58.7–59.9%
+(teacher-forced), **val 55.0–56.2% (free-running)**, activity acc 76.0–77.6%,
+KL 25.3–26.0, 27–28 of 32 active units.
 
 Note that free-running reconstruction (55.0%) barely changed from the old
 model's 56.2%. **Reconstruction was never the problem.** What changed was the
@@ -131,18 +157,19 @@ scoring picks up.
 
 Scored by AntiCP 2.0, all sets under identical conditions:
 
-| Set | mean | % ≥ 0.5 | % ≥ 0.8 |
-|---|---|---|---|
-| cVAE y=1 (prior) | 0.641 | 71.8% | 26.4% |
-| cVAE y=1, screened | 0.675 | 78.2% | 34.8% |
-| cVAE analogue (noise 0.5) | 0.834 | 90.8% | 66.2% |
-| cVAE y=0 | 0.522 | 49.5% | 9.8% |
-| random, same composition | 0.552 | 63.4% | 4.3% |
-| scrambled real actives | 0.649 | 74.1% | 29.1% |
-| real actives | 0.997 | 100% | 100% |
+| Set | mean | % ≥ 0.8 |
+|---|---|---|
+| cVAE y=1 (prior) | 0.634–0.641 | 23.2–26.4% |
+| cVAE y=1, screened | 0.661–0.675 | 26.8–34.8% |
+| cVAE analogue (noise 0.5) | 0.830–0.834 | 64.8–66.2% |
+| cVAE y=0 | 0.503–0.522 | 9.2–9.8% |
+| random, same composition | 0.552 | 4.3% |
+| scrambled real actives | 0.649 | 29.1% |
+| real actives | 0.997 | 100% |
 
-**Conditioning now works: +0.118** (was +0.020). Asking for active rather than
-inactive peptides measurably changes what comes out.
+**Conditioning now works: +0.118 to +0.131** (was +0.020). Asking for active
+rather than inactive peptides measurably changes what comes out, and `y=0`
+output falls *below* the random baseline in both runs — which is exactly right.
 
 ### The novelty trap, and how we avoided it
 
@@ -163,14 +190,19 @@ The high score was memorisation.
 So every number below scores **novel peptides only** — not an exact copy, and
 under 90% 3-mer similarity to any training active:
 
-| noise | novel | novel % | mean (novel only) | ≥ 0.8 | usable |
-|---|---|---|---|---|---|
-| 0.3 | 84 | 21.6% | 0.756 | 46.4% | 39 |
-| 0.5 | 214 | 53.9% | 0.697 | 37.4% | 80 |
-| 0.8 | 308 | 77.8% | 0.650 | 30.5% | 94 |
-| 1.2 | 336 | 86.6% | 0.628 | 26.2% | 88 |
-| **1.6** | **342** | **89.8%** | 0.633 | 28.1% | **96** |
-| 2.0 | 340 | 90.2% | 0.616 | 22.4% | 76 |
+| noise | novel % | mean (novel only) | usable (≥ 0.8) |
+|---|---|---|---|
+| 0.3 | 18.7–21.6% | 0.756–0.759 | 33–39 |
+| 0.5 | 53.9–54.7% | 0.697–0.709 | 80–91 |
+| 0.8 | 77.1–77.8% | 0.650–0.661 | **92–94** |
+| 1.2 | 86.3–86.6% | 0.620–0.628 | 70–88 |
+| 1.6 | 89.8–90.9% | 0.614–0.633 | **83–96** |
+| 2.0 | 90.2–92.0% | 0.616–0.619 | 76–78 |
+
+The best operating point was noise 1.6 in run 1 and noise 0.8 in run 2, with
+usable counts of 96 and 92 respectively. Those are within noise of each other,
+so the honest statement is that **anything between 0.8 and 1.6 gives roughly 90
+usable candidates at 77–91% novelty** — there is no single sharp optimum.
 
 And for prior sampling, which needs no template at all:
 
@@ -180,11 +212,12 @@ And for prior sampling, which needs no template at all:
 | prior, screened 0.9 | 527 | 88.3% | 0.635 | 23.1% | 122 |
 | **prior, screened 0.99** | **515** | **86.1%** | **0.647** | 25.4% | **131** |
 
-**Where this lands.** Screened prior sampling produces peptides that are 86%
-novel and score 0.647 on the novel ones — matching scrambled real peptides
+**Where this lands.** Screened prior sampling produces peptides that are ~86%
+novel and score ~0.647 on the novel ones — matching scrambled real peptides
 (0.649) and clearly beating a composition-matched random baseline (0.552). The
-final shortlist is **524 novel candidates, 142 scoring ≥ 0.8**, generated with
-no template and no dataset at generation time.
+final shortlist is **522–524 novel candidates, of which 97–115 are accepted by
+both classifiers at ≥ 0.8**, generated with no template and no dataset at
+generation time.
 
 Honest caveat: the top candidates sit at 0.78–0.89 similarity to training
 actives. They are below our novelty cutoff but are recognisably variations on
@@ -195,10 +228,13 @@ inventing something unprecedented.
 
 ### Latent space, after the rebuild
 
-ARI 0.052 (was 0.009), silhouette 0.062, label agreement 61.6% (was 55.1%).
-Better, still weak. Activity remains linearly decodable from `z` (the activity
-head reaches 77.6%) without being the dominant axis of variation, so k-means
-does not recover it.
+ARI 0.052–0.079 (was 0.009), silhouette 0.062–0.065, label agreement 61.6–64.2%
+(was 55.1%). Better, still weak — and both runs agree the clusters do not
+correspond to activity.
+
+Activity remains linearly decodable from `z` (the activity head reaches
+76.0–77.6%) without being the dominant axis of variation, so PCA's leading
+components and distance-based k-means do not recover it.
 
 ---
 
@@ -250,7 +286,18 @@ components and unsupervised k-means do not find it.
 
 ## What is not done
 
-- The decoder is non-autoregressive. HydrAMP's is autoregressive, and that is
-  the most likely cause of the 56% reconstruction ceiling.
-- Reconstruction accuracy (56% val) is too low for convincing generation.
+- **Only two runs.** Both share seed 42 and differ only through MPS
+  non-determinism, so this is a weak variance estimate, not a proper multi-seed
+  study. A rigorous version would be 3–5 explicit seeds per configuration with
+  mean ± standard deviation.
+- **Hyperparameters are only partly tuned.** β, latent_dim, label_dim,
+  screening threshold and analogue noise were compared directly; learning rate,
+  batch size, λ, embed_dim, warmup and temperature are untuned defaults.
+- **The charter's 85% reconstruction target was not met** (we reach 55–56%
+  free-running). We also found that target was measuring the wrong thing:
+  reconstruction barely moved when we rebuilt the decoder, while generation
+  quality improved sharply.
+- **Both classifiers come from the same lab** and share a positive training set,
+  and model 2 is order-blind by construction, so consensus does not close the
+  scrambled-peptide gap.
 - No wet-lab validation; these are computational candidates only.
