@@ -109,6 +109,9 @@ def main() -> None:
     parser.add_argument("--anticp-dir", type=Path, default=DEFAULT_ANTICP_DIR)
     parser.add_argument("--anticp-python", type=Path, default=DEFAULT_ANTICP_PYTHON)
     parser.add_argument("--threshold", type=float, default=0.5)
+    parser.add_argument("--with-esm", action="store_true",
+                        help="also score with the frozen ESM-2 classifier "
+                             "(train it first: python src/esm_classifier.py)")
     args = parser.parse_args()
 
     if not args.fasta.exists():
@@ -117,6 +120,8 @@ def main() -> None:
     print("Scoring with BOTH AntiCP 2.0 models")
     print("  model 1: dipeptide composition, trained ACP vs AMP")
     print("  model 2: amino-acid composition, trained ACP vs random peptides")
+    if args.with_esm:
+        print("  model 3: frozen ESM-2 embeddings + logistic head (order-aware)")
 
     scores_1 = run_anticp(args.fasta, OUTPUTS / "anticp_raw_m1.csv",
                           args.anticp_dir, args.anticp_python, model=1)
@@ -132,48 +137,60 @@ def main() -> None:
                left_on="sequence", right_on="Sequence", how="left").drop(columns=["Sequence"])
     )
 
-    skipped = merged[["score_m1", "score_m2"]].isna().any(axis=1).sum()
-    if skipped:
-        print(f"\n  {skipped} peptide(s) were not scored by both "
-              f"(AntiCP 2.0 skips anything under 5 residues)")
-    merged = merged.dropna(subset=["score_m1", "score_m2"])
+    if args.with_esm:
+        from esm_classifier import score as esm_score
+        print("\n  running the ESM-2 classifier")
+        merged = merged.merge(esm_score(args.fasta, quiet=True),
+                              on="sequence", how="left")
 
-    # CONSENSUS. A candidate is only as good as its WEAKER score, so we take the
-    # minimum of the two. Ranking by the minimum means a peptide cannot reach the
-    # top of the list unless BOTH classifiers like it -- one enthusiastic model
-    # cannot carry it. This is what the charter means by "at least two different
-    # classifiers must agree".
-    merged["consensus"] = merged[["score_m1", "score_m2"]].min(axis=1)
-    merged["agree"] = (merged["score_m1"] >= 0.8) & (merged["score_m2"] >= 0.8)
+    score_columns = ["score_m1", "score_m2"] + (["score_esm"] if args.with_esm else [])
+
+    skipped = merged[score_columns].isna().any(axis=1).sum()
+    if skipped:
+        print(f"\n  {skipped} peptide(s) were not scored by every model "
+              f"(AntiCP 2.0 skips anything under 5 residues)")
+    merged = merged.dropna(subset=score_columns)
+
+    # CONSENSUS. A candidate is only as good as its WEAKEST score, so we take the
+    # minimum across models. Ranking by the minimum means a peptide cannot reach
+    # the top of the list unless EVERY classifier likes it -- one enthusiastic
+    # model cannot carry it. This is what the charter means by "at least two
+    # different classifiers must agree".
+    merged["consensus"] = merged[score_columns].min(axis=1)
+    merged["agree"] = (merged[score_columns] >= 0.8).all(axis=1)
 
     merged = merged.sort_values("consensus", ascending=False).reset_index(drop=True)
     merged.insert(0, "rank", merged.index + 1)
     merged.to_csv(OUTPUTS / "ranked_candidates.csv", index=False)
 
     n = len(merged)
-    both_half = int(((merged["score_m1"] >= 0.5) & (merged["score_m2"] >= 0.5)).sum())
-    both_strong = int(merged["agree"].sum())
+    all_half = int((merged[score_columns] >= 0.5).all(axis=1).sum())
+    all_strong = int(merged["agree"].sum())
 
-    print(f"\n  scored by both          {n}")
-    print(f"  mean, model 1           {merged['score_m1'].mean():.3f}")
-    print(f"  mean, model 2           {merged['score_m2'].mean():.3f}")
-    print(f"  correlation             {merged['score_m1'].corr(merged['score_m2']):.3f}"
-          f"   (low = genuinely different opinions)")
-    print(f"\n  model 1 alone >= 0.8    {int((merged['score_m1'] >= 0.8).sum())}")
-    print(f"  model 2 alone >= 0.8    {int((merged['score_m2'] >= 0.8).sum())}")
-    print(f"  BOTH >= 0.5             {both_half} "
-          f"({100 * both_half / max(1, n):.1f}%)")
-    print(f"  BOTH >= 0.8  (final)    {both_strong} "
-          f"({100 * both_strong / max(1, n):.1f}%)")
+    print(f"\n  scored by every model   {n}")
+    for column in score_columns:
+        print(f"  mean, {column:<17} {merged[column].mean():.3f}"
+              f"   (>= 0.8 alone: {int((merged[column] >= 0.8).sum())})")
+
+    print("\n  pairwise correlation (low = genuinely different opinions)")
+    for i, a in enumerate(score_columns):
+        for b in score_columns[i + 1:]:
+            print(f"    {a} vs {b:<12} {merged[a].corr(merged[b]):.3f}")
+
+    label = "ALL THREE" if args.with_esm else "BOTH"
+    print(f"\n  {label} >= 0.5           {all_half} "
+          f"({100 * all_half / max(1, n):.1f}%)")
+    print(f"  {label} >= 0.8  (final)  {all_strong} "
+          f"({100 * all_strong / max(1, n):.1f}%)")
 
     print("\nTOP 15 BY CONSENSUS")
     print(merged.head(15)[["rank", "sequence", "length", "net_charge",
-                           "max_similarity_to_train", "score_m1", "score_m2",
+                           "max_similarity_to_train", *score_columns,
                            "consensus"]].to_string(index=False))
 
     print(f"\nWrote outputs/ranked_candidates.csv")
-    print(f"FINAL ANSWER: {both_strong} novel peptides that BOTH classifiers "
-          f"score >= 0.8")
+    print(f"FINAL ANSWER: {all_strong} novel peptides that all "
+          f"{len(score_columns)} classifiers score >= 0.8")
 
 
 if __name__ == "__main__":

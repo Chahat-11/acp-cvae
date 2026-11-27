@@ -11,3 +11,6 @@ __pycache__/
 
 # macOS
 .DS_Store
+
+# Trained ESM-2 head (regenerate with: python src/esm_classifier.py)
+outputs/esm_classifier.pkl

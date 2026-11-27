@@ -1,0 +1,10 @@
+{
+  "model": "esm2_t6_8M_UR50D",
+  "head": "logreg",
+  "embedding_dim": 320,
+  "n_train": 851,
+  "n_val": 204,
+  "val_accuracy": 0.7892,
+  "val_roc_auc": 0.8237,
+  "val_mcc": 0.5514
+}

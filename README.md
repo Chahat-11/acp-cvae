@@ -229,15 +229,36 @@ Everything else in that file is *checking*:
   nothing about their order. If the cVAE cannot beat it, it has not learned
   anything about sequence.
 
-### Step 6 — Scoring with two classifiers (`src/score_with_anticp.py`)
+### Step 6a — The ESM-2 activity classifier (`src/esm_classifier.py`)
 
-AntiCP 2.0 ships **two** models and we use both, unchanged. A peptide only
-reaches the final list if **both** score it ≥ 0.8.
+This is the transfer-learning piece from the literature review §5.1: the
+activity signal comes from a model trained on millions of protein sequences
+rather than on our 851 peptides.
 
-| | features | trained to separate |
+`esm2_t6_8M_UR50D` — the **smallest** ESM-2, 320 dimensions — kept **frozen**.
+It returns one contextual vector per residue; we mean-pool them and train only a
+logistic-regression head on top. The smallest checkpoint is deliberate,
+following UniDL4BioPep: at this dataset size a wider embedding adds
+dimensionality faster than signal, and fine-tuning an 8M-parameter model on 851
+examples would overfit immediately.
+
+| held-out accuracy | held-out ROC-AUC | held-out MCC |
 |---|---|---|
-| model 1 | dipeptide composition (400 adjacent pairs) | ACP vs antimicrobial |
-| model 2 | amino-acid composition (20 counts) | ACP vs random peptides |
+| 0.789 | **0.824** | +0.551 |
+
+Because the embeddings are *contextual*, this classifier is **order-aware** —
+it is the only one of the three that responds to shuffling in a way AntiCP's
+composition model cannot.
+
+### Step 6b — Scoring with three classifiers (`src/score_with_anticp.py`)
+
+A peptide only reaches the final list if **all three** score it ≥ 0.8.
+
+| | features | order-aware? |
+|---|---|---|
+| model 1 (AntiCP) | dipeptide composition (400 adjacent pairs) | partly |
+| model 2 (AntiCP) | amino-acid composition (20 counts) | **no, by construction** |
+| model 3 (ours) | frozen ESM-2 embeddings (320 contextual dims) | **yes** |
 
 They are genuinely different opinions — different feature spaces, different
 negatives, and their scores correlate only **0.49** on our output. Candidates
@@ -304,12 +325,16 @@ python src/prepare_data.py                     # clean the data
 python src/train.py --epochs 600 --latent-dim 32 --hidden-dim 256 \
        --dropout 0.2 --beta-max 0.2 --word-dropout 0.3 --save-as cvae_ar.pt
 
+python src/esm_classifier.py                   # train the ESM-2 head (once)
+
 python src/generate.py --n 600 --threshold 0.99 --checkpoint cvae_ar.pt
-python src/score_with_anticp.py                # rank the shortlist
+python src/score_with_anticp.py --with-esm     # rank by three-way consensus
 python src/evaluate_generation.py --n 400 --checkpoint cvae_ar.pt
 python src/novelty_tradeoff.py                 # novelty vs activity curve
 python src/latent_analysis.py --checkpoint cvae_ar.pt
 ```
+
+Drop `--with-esm` to rank on AntiCP's two models alone.
 
 Training takes about 6 minutes on an M1/M2.
 
@@ -320,36 +345,57 @@ stays self-contained.
 
 Or open `notebooks/pipeline.ipynb`, which runs all of it with explanations.
 
+### The web UI
+
+```bash
+bash app/run.sh        # then open http://127.0.0.1:5055
+```
+
+A small Flask app over the same code in `src/`. It loads `outputs/cvae_ar.pt` once
+and generates live — pick the mode (prior sampling, analogue, or the composition
+baseline), the label, the screening threshold, the temperature and the seed, and it
+decodes on the spot, runs the five checks, and will score the novel peptides with
+both AntiCP 2.0 models on demand. The other tabs read the saved
+`training_history.json`, `evaluation_verdict.json` and `latent_metrics.json`, so the
+figures always reflect the last run rather than numbers typed into the page.
+
+Not port 5000: on macOS the AirPlay Receiver listens there and returns 403.
+
 ---
 
 ## Where it stands
 
-**Final shortlist: ~520 novel candidate peptides, of which roughly 100 are
-accepted by BOTH classifiers at ≥ 0.8**, generated with no template and no
-dataset at generation time.
+**Final shortlist: ~520 novel candidate peptides, of which 86 are accepted by
+ALL THREE classifiers at ≥ 0.8**, generated with no template and no dataset at
+generation time.
 
 Numbers are given as ranges where we have them: the pipeline was run twice with
 the same seed, and Apple's MPS backend is not bit-deterministic, so the two runs
 differ slightly. See [RUN_LOG.md](RUN_LOG.md) for both. Treat differences under
 about 15% as noise.
 
-### Does requiring two classifiers to agree actually help?
+### Does requiring three classifiers to agree actually help?
 
 Pass rate at the ≥ 0.8 consensus bar:
 
-| Set | model 1 | model 2 | **both** |
-|---|---|---|---|
-| random, same composition | 3.9% | 38.9% | **2.2%** |
-| **our generated peptides** | 27.1% | 58.4% | **21.9%** |
-| real peptides, scrambled | 29.1% | 100% | **29.1%** |
-| real peptides | 100% | 100% | **100%** |
+| Set | model 1 | model 2 | ESM-2 | **all three** |
+|---|---|---|---|---|
+| random, same composition | 3.9% | 38.9% | 28.4% | **1.2%** |
+| **our generated peptides** | 20.7% | 55.2% | 50.2% | **16.5%** |
+| real peptides, scrambled | 29.1% | 100% | 46.9% | **24.0%** |
+| real peptides | 100% | 100% | 68.5% | **68.5%** |
 
-Yes — consensus cuts the random false-positive rate to **2.2%** while keeping
-**21.9%** of our output, roughly a **tenfold enrichment**.
+Yes — consensus cuts the random false-positive rate to **1.2%** while keeping
+**16.5%** of our output, roughly a **fourteenfold enrichment**. With two
+classifiers it was 2.2% and 21.9%, about tenfold.
 
-It does *not* fix the scrambled-peptide problem (29.1% still pass), and we know
-exactly why: model 2 is order-blind by construction, so it cannot detect
-scrambling.
+Adding ESM-2 **reduces but does not close** the scrambled-peptide problem
+(29.1% → 24.0%). Model 2 is order-blind by construction; ESM-2 is order-aware
+but still accepts 46.9% of scrambled peptides at ≥ 0.8.
+
+The consensus is also **conservative** — it rejects 31.5% of genuinely real
+anticancer peptides, because ESM-2 is the binding constraint at 68.5%. That is
+a real false-negative rate, not a rounding detail.
 
 Generation quality — 99.8% valid, 99.7% unique, 87.8% novel, 9 exact copies out
 of 600. Scored by AntiCP 2.0:
@@ -425,6 +471,7 @@ is in [RUN_LOG.md](RUN_LOG.md).
 data/raw/          the four downloaded files, never modified
 data/processed/    cleaned CSVs from src/prepare_data.py
 src/               our code
+app/               web UI — Flask server plus a single-page frontend
 notebooks/         pipeline.ipynb — runs everything with explanations
 outputs/           model checkpoint, figures, generated peptides, scores
 reference/         HydrAMP clone, read-only (git-ignored)
@@ -443,6 +490,15 @@ RUN_LOG.md         every experiment we ran, including the failures
   *Briefings in Bioinformatics* 22(3):bbaa153 (2021).
   doi:10.1093/bib/bbaa153. Used unmodified as our evaluator, and as the source
   of the dataset.
+- **ESM-2** — Lin Z., Akin H., Rao R. et al., "Evolutionary-scale prediction of
+  atomic level protein structure with a language model", *Science*
+  379(6637):1123–1130 (2023). <https://github.com/facebookresearch/esm> · MIT
+  licence. We use the pretrained `esm2_t6_8M_UR50D` checkpoint frozen, training
+  only a logistic head on top of its embeddings.
+- **UniDL4BioPep** — Du Z., Ding X., Xu Y., Li Y., "UniDL4BioPep: a universal
+  deep learning architecture for binary classification in peptide bioactivity",
+  *Briefings in Bioinformatics* 24(3):bbad135 (2023). The reason we chose the
+  smallest ESM-2 variant rather than a larger one.
 
 ## AI assistance disclosure
 

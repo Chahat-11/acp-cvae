@@ -88,6 +88,101 @@ The activity classifier was added back after measuring that conditioning did
 nothing without it. It is the `λ·L_act` term in the literature review's
 equation 8.
 
+## Phase 5 — ESM-2, the pretrained protein language model
+
+The literature review proposes this in section 5.1: replace a classifier trained
+from scratch on ~1,700 peptides with one that inherits sequence understanding
+from a model trained on millions. It was missing from the implementation. Added
+as `src/esm_classifier.py`.
+
+### How it is built
+
+`esm2_t6_8M_UR50D`, the **smallest** ESM-2 (320 output dimensions), **frozen** —
+its weights are never updated. ESM-2 returns one contextual vector per residue;
+we mean-pool those into one vector per peptide and train a logistic-regression
+head on top. Only the head (321 parameters) is trained, on our 851 peptides.
+
+The smallest checkpoint is deliberate, following UniDL4BioPep: on a dataset this
+size a wider embedding buys dimensionality faster than it buys signal.
+Fine-tuning an 8M-parameter language model on 851 examples would overfit at once.
+
+### Standalone performance
+
+| | |
+|---|---|
+| held-out accuracy | 0.789 |
+| **held-out ROC-AUC** | **0.824** |
+| held-out MCC | +0.551 |
+
+**This meets the project charter's "ROC-AUC ≥ 0.80" criterion**, which we had
+previously recorded as not applicable after the scope change. Embedding 851
+peptides takes 3 seconds; training the head is instant.
+
+### It is order-aware, which the others are not
+
+The scramble test — same peptides, residues shuffled:
+
+| | real actives | scrambled | drop |
+|---|---|---|---|
+| AntiCP model 2 (amino-acid comp.) | 1.000 | 1.000 | **0.000** (impossible by construction) |
+| AntiCP model 1 (dipeptide comp.) | 0.997 | 0.649 | 0.348 |
+| **ESM-2 + head** | 0.837 | 0.669 | **0.168** |
+
+ESM-2 responds to shuffling, unlike model 2 which mathematically cannot. Note
+model 1's larger drop starts from a memorised 0.997 (those peptides are its own
+training data), so the absolute numbers are not directly comparable.
+
+### Three-way consensus
+
+A candidate now needs all three models to score it ≥ 0.8. Pairwise correlations
+on our output:
+
+| pair | correlation |
+|---|---|
+| model 1 vs model 2 | 0.559 |
+| model 1 vs ESM-2 | 0.518 |
+| **model 2 vs ESM-2** | **0.379** |
+
+ESM-2 is least correlated with model 2, as expected: one is composition-only,
+the other order-aware.
+
+Pass rate at all-three ≥ 0.8:
+
+| Set | m1 | m2 | ESM | **all three** |
+|---|---|---|---|---|
+| random, same composition | 3.9% | 38.9% | 28.4% | **1.2%** |
+| **our generated peptides** | 20.7% | 55.2% | 50.2% | **16.5%** |
+| scrambled real actives | 29.1% | 100% | 46.9% | **24.0%** |
+| real actives | 100% | 100% | 68.5% | **68.5%** |
+
+**Result: 86 novel peptides accepted by all three classifiers** (charter asked
+for at least 20, from at least two).
+
+What this bought:
+
+- **Enrichment over random improved from ~10× to ~14×** (1.2% of random passes,
+  16.5% of ours).
+- The scrambled blind spot is **reduced but not closed** — 29.1% → 24.0%. ESM-2
+  accepts 46.9% of scrambled peptides at ≥ 0.8, so it is order-aware but not a
+  clean discriminator.
+- The consensus is **conservative**: it rejects 31.5% of genuinely real
+  anticancer peptides, because ESM-2 is the binding constraint at 68.5%. That is
+  a real false-negative rate and should be stated.
+
+### Honest limits
+
+- The head is trained on the **same positives** as AntiCP, so this is
+  independence of *representation* (pretrained, order-aware, 320-dim) rather
+  than independence of *training data*.
+- ESM-2's 0.837 on real actives is measured on peptides the head was trained on,
+  so it is an in-sample figure; the honest standalone number is the held-out
+  ROC-AUC of 0.824.
+- The decoder is still **not** pretrained. Transfer learning here applies only to
+  the activity signal, exactly as the literature review describes — no
+  pretrained peptide *generator* exists at this scale.
+
+---
+
 ## Phase 4 — two attempts to raise reconstruction, both negative
 
 Reconstruction sat at 55–56% free-running, well short of the charter's 85%

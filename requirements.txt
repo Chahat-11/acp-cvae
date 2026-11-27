@@ -8,8 +8,15 @@ tqdm>=4.65
 # Model (CPU or Apple MPS; no CUDA needed)
 torch>=2.0
 
+# Frozen ESM-2 protein language model, used for the third activity classifier.
+# Weights (~30 MB for the 8M variant) download once into ~/.cache/torch.
+fair-esm>=2.0
+
 # Notebook
 jupyter>=1.0
+
+# Web UI (app/server.py)
+flask>=3.0
 
 # AntiCP 2.0 predictor is installed separately -- see README.
 # It pins an old scikit-learn and can conflict, so it lives in its own venv.
