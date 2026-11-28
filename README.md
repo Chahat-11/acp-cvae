@@ -126,9 +126,14 @@ each amino acid becomes a number:
 ```
 0      = PAD (empty position, pads short peptides out to a fixed length)
 1..20  = the twenty standard amino acids
+21     = BOS, the "start of peptide" marker
+22     = UNK, used only by word dropout during training
 ```
 
-That is a vocabulary of 21 symbols.
+That is a vocabulary of 23 symbols. BOS and UNK exist because the decoder is
+autoregressive: it writes one residue at a time and each step is fed the residue
+before it. The first step has no previous residue, so it gets BOS instead; UNK is
+what word dropout replaces a residue with (see Step 3).
 
 **Maximum length is 25**, following HydrAMP. Peptides longer than 25 are
 **dropped, not cut short** — a truncated anticancer peptide is not an anticancer
@@ -186,19 +191,39 @@ the ideas in PyTorch for *anticancer* peptides:
 | **Kept** | encoder → mu/logvar, reparameterisation, label joined to `z`, rec + β·KL loss, the activity term |
 | **Dropped** | the potency/MIC branch — we have one binary label, not a concentration |
 | **Dropped** | Gumbel-softmax — only needed to push gradients through discrete samples; our classifier reads `z`, which is already continuous |
-| **Simplified** | their autoregressive decoder became a plain GRU, for readability (this costs us accuracy — see Limitations) |
+| **Kept** | an **autoregressive** decoder — each residue is written knowing the one before it |
+| **Kept** | **word dropout** (Bowman et al.), which an autoregressive decoder needs |
+| **Added** | a 16-wide **label embedding** instead of a bare 0.0/1.0 scalar |
 
-We also added a **positional embedding** in the decoder. Without it the decoder
-receives an identical input at every step and has to work out "where am I in the
-peptide" from the GRU's internal dynamics alone, which it does badly. Adding it
-took training accuracy from 78% to 91%.
+**The autoregressive decoder is the most important thing here.** Our first
+version was not autoregressive: it read the same `[z, y]` at every position, so
+each residue was predicted independently and the model could never build the
+local motifs that carry activity (the `KLAKLAK`-style repeats all over the real
+actives). Conditioning was worth +0.020 then. Rebuilding the decoder took it to
++0.133. The full before/after is in [RUN_LOG.md](RUN_LOG.md).
+
+**Word dropout** is the price of that change. An autoregressive decoder can
+predict each residue from the previous one and ignore `z` entirely — the
+reconstruction loss would look excellent and the latent space would be
+worthless. Randomly replacing 30% of the previous-residue inputs with `UNK`
+forces it to consult `z` instead.
+
+**The label embedding** was the other half. A single scalar sitting beside 32
+latent dimensions is easy for the decoder to ignore, and we measured it doing
+exactly that. Giving the label its own 16-wide vector lets it compete for
+attention.
+
+An earlier non-autoregressive version also used a positional embedding in the
+decoder, which took its training accuracy from 78% to 91%; the autoregressive
+decoder gets position from the sequence itself and no longer needs it.
 
 ### Step 4 — Training (`src/train.py`)
 
 Two things to watch, both printed every ten epochs:
 
 **Reconstruction accuracy** — the fraction of amino acids put back correctly.
-Chance is about 5% (1 in 21).
+Chance is about 4.3% (1 in 23), and epoch 1 lands there — the sanity check that
+nothing is leaking.
 
 **Posterior collapse** — the classic VAE failure. If the KL term bites too hard
 too early, the encoder gives up and returns the same distribution for every
@@ -380,9 +405,11 @@ Not port 5000: on macOS the AirPlay Receiver listens there and returns 403.
 
 ## Where it stands
 
-**Final shortlist: ~520 novel candidate peptides, of which 86 are accepted by
+**Final shortlist: ~520 novel candidate peptides, of which 81–86 are accepted by
 ALL THREE classifiers at ≥ 0.8**, generated with no template and no dataset at
-generation time.
+generation time. The committed `outputs/ranked_candidates.csv` holds 526
+candidates with 81 passing; individually the three classifiers pass 110, 279 and
+258 of them, so the consensus bar is doing real work.
 
 Numbers are given as ranges where we have them: the pipeline was run twice with
 the same seed, and Apple's MPS backend is not bit-deterministic, so the two runs
@@ -415,17 +442,21 @@ a real false-negative rate, not a rounding detail.
 Generation quality — 99.8% valid, 99.7% unique, 87.8% novel, 9 exact copies out
 of 600. Scored by AntiCP 2.0:
 
-| Set | mean score | % ≥ 0.8 |
-|---|---|---|
-| cVAE asked for **active** | 0.641 | 26.4% |
-| cVAE **active + latent screening** | **0.675** | 34.8% |
-| cVAE asked for **inactive** | 0.522 | 9.8% |
-| random, same composition | 0.552 | 4.3% |
-| scrambled real actives | 0.649 | 29.1% |
-| real actives, unmodified | 0.997 | 100% |
+| Set | mean score | % ≥ 0.5 | % ≥ 0.8 |
+|---|---|---|---|
+| cVAE asked for **active** | 0.618 | 70.9% | 20.1% |
+| cVAE **active + latent screening** | **0.665** | 78.5% | 27.5% |
+| cVAE asked for **inactive** | 0.485 | 44.8% | 5.5% |
+| random, same composition | 0.552 | 63.4% | 4.3% |
+| scrambled real actives | 0.649 | 74.1% | 29.1% |
+| real actives, unmodified | 0.997 | 100% | 100% |
 
-**Conditioning works: +0.118** between asking for active and asking for
-inactive.
+**Conditioning works: +0.133** between asking for active and asking for
+inactive. The margin over the composition baseline is **+0.066**.
+
+These are read from `outputs/evaluation_verdict.json`, which
+`src/evaluate_generation.py` regenerates. Retraining moves the cVAE rows; the
+three reference rows are fixed data and reproduce exactly.
 
 ### Scoring only the novel peptides
 
@@ -434,15 +465,28 @@ noise scored 0.834 — but 121 of those 400 outputs were *exact copies* of
 training peptides. So every headline number scores **novel peptides only** (not
 a copy, under 90% 3-mer similarity to any training active):
 
-| mode | novel % | mean (novel only) | candidates ≥ 0.8 |
-|---|---|---|---|
-| prior sampling | 88.3% | 0.614 | 94 |
-| prior + screening 0.9 | 88.3% | 0.635 | 122 |
-| **prior + screening 0.99** | **86.1%** | **0.647** | **131** |
-| analogue, noise 1.6 | 89.8% | 0.633 | 96 |
+Analogue generation by noise level, scoring novel peptides only
+(`outputs/novelty_tradeoff.csv`):
 
-Even counting only genuinely new peptides, we match scrambled real actives
-(0.649) and clearly beat a composition-matched random baseline (0.552).
+| noise | novel % | mean (novel only) | % ≥ 0.8 | usable |
+|---|---|---|---|---|
+| 0.3 | 17.8% | 0.743 | 42.0% | 29 |
+| 0.5 | 54.9% | 0.697 | 35.9% | 78 |
+| 0.8 | 76.8% | 0.649 | 26.3% | 80 |
+| 1.2 | 87.4% | 0.610 | 23.5% | 80 |
+| **1.6** | **88.9%** | 0.618 | 23.5% | **81** |
+| 2.0 | 90.5% | 0.615 | 22.4% | 77 |
+
+The trade-off is the point: low noise scores well because it is copying, high
+noise is genuinely novel but scores lower. Usable candidates peak in the middle.
+
+**Where we actually land, stated honestly.** Screened prior sampling reaches
+0.665 against 0.649 for scrambled real actives, so on mean score we *match*
+scrambled peptides and clearly beat the composition-matched random baseline
+(0.552). But at the ≥ 0.8 threshold scrambled actives still produce **more**
+strong hits than we do (29.1% vs 27.5%). We beat random convincingly; we do not
+yet beat a destroyed-order control on the strict threshold. That is the single
+most important limitation of the generative result.
 
 ### Two caveats we will not hide
 
@@ -457,7 +501,7 @@ cutoff, but recognisably related to known motifs (the `FAKKLAKK…` family echoe
 the KLAKLAK peptides in the training set). That is what analogue-style peptide
 design is *for*, but it is not discovery from nothing.
 
-**Latent space:** ARI 0.052, silhouette 0.062, label agreement 61.6%. k-means
+**Latent space:** ARI 0.039, silhouette 0.070, label agreement 60.2%. k-means
 does not recover the activity split, even though activity *is* linearly
 decodable from `z` (the internal activity head reaches 77.6%). Activity simply
 is not the largest axis of variation. That is a reportable result, not a bug.
@@ -473,12 +517,22 @@ is in [RUN_LOG.md](RUN_LOG.md).
 4. **Near-duplicates exist** between the published train and test splits (66
    training sequences share ≥90% of their 6-mers with a validation sequence,
    despite zero exact overlap), so held-out numbers read slightly optimistic.
-5. **Free-running reconstruction is 55%** on held-out peptides. Interestingly
-   this barely moved when we rebuilt the decoder (it was 56% before), yet the
-   generated peptides improved a lot — so reconstruction accuracy is a poor
-   proxy for generation quality here.
+5. **Free-running reconstruction is 54.2%** on held-out peptides (58.2%
+   teacher-forced). Interestingly this barely moved when we rebuilt the decoder
+   (it was 56% before), yet the generated peptides improved a lot — so
+   reconstruction accuracy is a poor proxy for generation quality here.
 6. **The candidates are variations on known motifs**, not novel chemistry. See
    the caveat above.
+7. **No early stopping.** We save the final epoch, not the best one, and
+   validation accuracy peaks near epoch 300. We train to 600 because the target
+   is generation quality rather than reconstruction, and we measured the two to
+   be decorrelated — but selecting a checkpoint properly would be the cheapest
+   real improvement to this pipeline.
+8. **The three classifiers are not independent of the data.** AntiCP 2.0's two
+   models come from one lab and share a positive training set, and our ESM-2
+   head is trained on the same 851 peptides. ESM-2 is *order-aware*, which is a
+   genuine difference from composition-based scoring, but "three classifiers
+   agree" means three opinions over the same data, not external validation.
 
 ## Layout
 
