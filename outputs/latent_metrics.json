@@ -2,9 +2,9 @@
   "split": "train",
   "n_peptides": 851,
   "latent_dim": 32,
-  "pc1_variance": 0.0879,
-  "pc2_variance": 0.0771,
-  "adjusted_rand_index": 0.0791,
-  "silhouette": 0.0652,
-  "label_agreement": 0.6416
+  "pc1_variance": 0.0808,
+  "pc2_variance": 0.0797,
+  "adjusted_rand_index": 0.0387,
+  "silhouette": 0.0703,
+  "label_agreement": 0.6016
 }

@@ -1,5 +1,5 @@
 set,generated,valid,valid_pct,unique,unique_pct,exact_copies,novel,novel_pct,mean_similarity_to_train,mean_length,mean_charge,mean_hydrophobicity
-"cVAE (y=1, active)",600,597,99.5,595,99.7,15,522,87.7,0.49,15.6,3.75,0.25
-"cVAE (y=0, inactive)",600,600,100.0,600,100.0,0,587,97.8,0.359,16.0,3.31,0.13
+"cVAE (y=1, active)",600,600,100.0,600,100.0,9,526,87.7,0.488,15.4,3.68,0.24
+"cVAE (y=0, inactive)",600,600,100.0,600,100.0,1,591,98.5,0.351,15.9,3.27,0.12
 composition baseline,600,593,98.8,593,100.0,0,589,99.3,0.309,15.8,3.35,0.28
 real training actives,502,499,99.4,499,100.0,499,0,0.0,1.0,15.9,3.41,0.27
