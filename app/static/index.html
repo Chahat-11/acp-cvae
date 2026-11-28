@@ -1,0 +1,1036 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>acp-cvae</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-0: #f7f7f5;
+    --surface-1: #fcfcfb;
+    --surface-2: #f0efec;
+    --border:    #dcdbd5;
+    --border-strong: #c3c2b7;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #86857e;
+    --series-1: #2a78d6;
+    --series-2: #eb6834;
+    --series-3: #1baf7a;
+    --good:     #0b7a3f;
+    --warn:     #a66300;
+    --accent:   #2a78d6;
+    --accent-ink: #ffffff;
+    --grid: #e6e5e0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface-0: #141413;
+      --surface-1: #1a1a19;
+      --surface-2: #242423;
+      --border:    #32322f;
+      --border-strong: #4a4a46;
+      --text-primary:   #f0efec;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #8a8980;
+      --series-1: #3987e5;
+      --series-2: #d95926;
+      --series-3: #199e70;
+      --good:     #4bb377;
+      --warn:     #d9a53a;
+      --accent:   #3987e5;
+      --accent-ink: #ffffff;
+      --grid: #2b2b29;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface-0: #141413;
+    --surface-1: #1a1a19;
+    --surface-2: #242423;
+    --border:    #32322f;
+    --border-strong: #4a4a46;
+    --text-primary:   #f0efec;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #8a8980;
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --good:     #4bb377;
+    --warn:     #d9a53a;
+    --accent:   #3987e5;
+    --accent-ink: #ffffff;
+    --grid: #2b2b29;
+  }
+
+  * { box-sizing: border-box; }
+  /* An explicit display: flex/grid below would otherwise beat the UA stylesheet's
+     [hidden] { display: none }, leaving hidden controls and cards visible. */
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    background: var(--surface-0);
+    color: var(--text-primary);
+    font: 15px/1.55 ui-sans-serif, -apple-system, "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px 72px; }
+
+  header {
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-1);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .head-in {
+    max-width: 1180px; margin: 0 auto; padding: 14px 16px;
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  }
+  h1 { font-size: 17px; margin: 0; letter-spacing: -0.01em; font-weight: 650; }
+  .sub { color: var(--text-muted); font-size: 13px; }
+  .spacer { flex: 1 1 auto; }
+
+  nav { display: flex; gap: 2px; border-bottom: 1px solid var(--border);
+        background: var(--surface-1); overflow-x: auto; }
+  .nav-in { max-width: 1180px; margin: 0 auto; padding: 0 12px; display: flex; gap: 2px; }
+  nav button {
+    appearance: none; background: none; border: 0; border-bottom: 2px solid transparent;
+    color: var(--text-secondary); font: inherit; font-size: 14px;
+    padding: 10px 12px; cursor: pointer; white-space: nowrap;
+  }
+  nav button:hover { color: var(--text-primary); }
+  nav button[aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--accent); font-weight: 600; }
+
+  .panel { display: none; padding-top: 22px; }
+  .panel.on { display: block; }
+
+  .card {
+    background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 10px; padding: 16px 18px; margin-bottom: 16px;
+  }
+  .card > h2 { font-size: 14px; margin: 0 0 4px; font-weight: 650; letter-spacing: -0.005em; }
+  .card > p.note { margin: 0 0 14px; color: var(--text-secondary); font-size: 13px; max-width: 70ch; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 14px 18px; align-items: flex-end; }
+  .ctl { display: flex; flex-direction: column; gap: 5px; }
+  .ctl label { font-size: 12px; color: var(--text-secondary); font-weight: 550; }
+  .ctl select, .ctl input[type=number] {
+    background: var(--surface-2); color: var(--text-primary);
+    border: 1px solid var(--border-strong); border-radius: 6px;
+    padding: 6px 8px; font: inherit; font-size: 14px; min-width: 112px;
+  }
+  .ctl input[type=range] { width: 148px; accent-color: var(--accent); }
+  .ctl .rv { font-variant-numeric: tabular-nums; color: var(--text-primary);
+             font-size: 12px; font-weight: 600; }
+
+  button.go {
+    appearance: none; border: 1px solid transparent; border-radius: 7px;
+    background: var(--accent); color: var(--accent-ink);
+    font: inherit; font-size: 14px; font-weight: 600;
+    padding: 8px 16px; cursor: pointer;
+  }
+  button.go:hover { filter: brightness(1.08); }
+  button.go:disabled { opacity: .55; cursor: default; filter: none; }
+  button.ghost {
+    appearance: none; border: 1px solid var(--border-strong); border-radius: 7px;
+    background: var(--surface-2); color: var(--text-primary);
+    font: inherit; font-size: 13px; padding: 7px 13px; cursor: pointer;
+  }
+  button.ghost:hover { border-color: var(--text-muted); }
+  button.ghost:disabled { opacity: .5; cursor: default; }
+
+  .chk { display: inline-flex; align-items: center; gap: 7px; font-size: 13px;
+         color: var(--text-secondary); cursor: pointer; user-select: none; }
+  .chk input { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+  .chk.off { opacity: .45; cursor: default; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 10px; }
+  .tile { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 11px 13px; }
+  .tile .k { font-size: 11px; color: var(--text-muted); text-transform: uppercase;
+             letter-spacing: .04em; font-weight: 600; }
+  .tile .v { font-size: 21px; font-weight: 650; font-variant-numeric: tabular-nums;
+             letter-spacing: -0.02em; margin-top: 3px; }
+  .tile .u { font-size: 12px; color: var(--text-muted); font-weight: 500; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: right; padding: 7px 9px; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+       color: var(--text-muted); font-weight: 600; position: sticky; top: 0;
+       background: var(--surface-1); cursor: pointer; user-select: none; white-space: nowrap; }
+  th:hover { color: var(--text-primary); }
+  td { font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+  td.seq { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px;
+           letter-spacing: .02em; color: var(--text-primary); }
+  tbody tr:hover { background: var(--surface-2); }
+  .scroll { max-height: 460px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+
+  .badge { display: inline-block; font-size: 11px; font-weight: 650; padding: 1px 7px;
+           border-radius: 99px; border: 1px solid; }
+  .badge.new { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, transparent); }
+  .badge.copy { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin: 2px 0 10px; font-size: 12.5px;
+            color: var(--text-secondary); }
+  .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px;
+              margin-right: 6px; vertical-align: -1px; }
+
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .tip {
+    position: absolute; pointer-events: none; opacity: 0; transition: opacity .1s;
+    background: var(--surface-1); border: 1px solid var(--border-strong);
+    border-radius: 7px; padding: 7px 10px; font-size: 12px; min-width: 120px;
+    box-shadow: 0 4px 14px rgb(0 0 0 / .14); z-index: 5; color: var(--text-primary);
+  }
+  .tip .t { font-weight: 650; margin-bottom: 4px; }
+  .tip .r { display: flex; justify-content: space-between; gap: 14px;
+            font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+  .tip .r b { color: var(--text-primary); font-weight: 600; }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+
+  .msg { font-size: 13px; color: var(--text-secondary); margin: 10px 0 0; }
+  .msg.err { color: #c0392b; }
+  :root[data-theme="dark"] .msg.err, :root:where(:not([data-theme="light"])) .msg.err { color: #ff8a80; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--border-strong);
+          border-top-color: var(--accent); border-radius: 50%; animation: s .7s linear infinite;
+          vertical-align: -2px; margin-right: 7px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+
+  dl.kv { display: grid; grid-template-columns: auto 1fr; gap: 5px 16px; margin: 0; font-size: 13px; }
+  dl.kv dt { color: var(--text-muted); }
+  dl.kv dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 550; }
+  code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px;
+         font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+  .caveat { border-left: 2px solid var(--warn); padding-left: 12px; margin: 12px 0 0;
+            font-size: 13px; color: var(--text-secondary); max-width: 74ch; }
+  img.fig { max-width: 100%; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="head-in">
+    <h1>acp-cvae</h1>
+    <span class="sub">conditional VAE · anticancer peptide design</span>
+    <span class="spacer"></span>
+    <span class="sub" id="meta-line">loading…</span>
+    <button class="ghost" id="theme" title="Toggle theme">◐</button>
+  </div>
+</header>
+
+<nav><div class="nav-in" role="tablist">
+  <button role="tab" aria-selected="true"  data-t="gen">Generate</button>
+  <button role="tab" aria-selected="false" data-t="train">Training</button>
+  <button role="tab" aria-selected="false" data-t="eval">Evaluation</button>
+  <button role="tab" aria-selected="false" data-t="latent">Latent space</button>
+  <button role="tab" aria-selected="false" data-t="about">How it works</button>
+</div></nav>
+
+<div class="wrap">
+
+<!-- ───────────────────────── GENERATE ───────────────────────── -->
+<section class="panel on" id="p-gen">
+  <div class="card">
+    <h2>Sample new peptides</h2>
+    <p class="note">
+      Prior sampling draws <code>z</code> from N(0, I), sets the label, and decodes one
+      residue at a time — no template and no dataset involved. Analogue mode instead
+      encodes a real active peptide and drifts its latent vector, which scores higher
+      but needs a template.
+    </p>
+    <div class="controls">
+      <div class="ctl">
+        <label for="mode">Mode</label>
+        <select id="mode">
+          <option value="prior">Prior sampling</option>
+          <option value="analogue">Analogue (from template)</option>
+          <option value="baseline">Composition baseline</option>
+        </select>
+      </div>
+      <div class="ctl">
+        <label for="label">Ask for</label>
+        <select id="label">
+          <option value="1">Active (y = 1)</option>
+          <option value="0">Inactive (y = 0)</option>
+        </select>
+      </div>
+      <div class="ctl">
+        <label for="n">How many</label>
+        <input type="number" id="n" value="200" min="1" max="1000" step="50">
+      </div>
+      <div class="ctl" id="w-thr">
+        <label for="thr">Latent screening <span class="rv" id="thr-v">0.99</span></label>
+        <input type="range" id="thr" min="0" max="0.999" step="0.001" value="0.99">
+      </div>
+      <div class="ctl" id="w-noise" hidden>
+        <label for="noise">Latent noise <span class="rv" id="noise-v">1.6</span></label>
+        <input type="range" id="noise" min="0" max="4" step="0.1" value="1.6">
+      </div>
+      <div class="ctl">
+        <label for="temp">Temperature <span class="rv" id="temp-v">1.0</span></label>
+        <input type="range" id="temp" min="0.1" max="2" step="0.05" value="1">
+      </div>
+      <div class="ctl">
+        <label for="seed">Seed</label>
+        <input type="number" id="seed" value="0" min="0" step="1">
+      </div>
+      <button class="go" id="run">Generate</button>
+    </div>
+    <p class="msg" id="gen-msg"></p>
+  </div>
+
+  <div class="card" id="sum-card" hidden>
+    <h2>The five checks</h2>
+    <p class="note">
+      Exactly the checks <code>src/generate.py</code> prints. Novel means not an exact
+      copy of a training active <em>and</em> under 90% 3-mer similarity to any of them —
+      a one-residue mutant is not new.
+    </p>
+    <div class="tiles" id="tiles"></div>
+    <p class="caveat" id="cav"></p>
+  </div>
+
+  <div class="card" id="res-card" hidden>
+    <h2>Candidates</h2>
+    <p class="note">
+      Click a column to sort. The activity-head column is the model's
+      <em>own</em> opinion, read off <code>z</code> — it is what latent screening filters
+      on, and it is <strong>not</strong> an independent judge. AntiCP 2.0 is.
+    </p>
+    <div class="controls" style="margin-bottom:12px">
+      <button class="ghost" id="score">Score novel ones</button>
+      <label class="chk" id="esm-wrap">
+        <input type="checkbox" id="with-esm" checked>
+        <span>Include ESM-2 (third opinion)</span>
+      </label>
+      <button class="ghost" id="csv">Download CSV</button>
+      <span class="sub" id="score-msg"></span>
+    </div>
+    <div class="tiles" id="score-tiles" hidden style="margin-bottom:14px"></div>
+    <div class="scroll"><table id="tbl">
+      <thead><tr id="thr-row"></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <p class="msg" id="shown"></p>
+  </div>
+</section>
+
+<!-- ───────────────────────── TRAINING ───────────────────────── -->
+<section class="panel" id="p-train">
+  <div class="card">
+    <h2>Reconstruction accuracy over training</h2>
+    <p class="note">
+      Chance is 1/23 ≈ 4.3% — epoch 1 sits there, which is the sanity check that
+      nothing leaks. Teacher forcing feeds the decoder the true previous residue;
+      free running makes it rely on its own output, which is what actually happens
+      at generation time. The gap between them is exposure bias.
+    </p>
+    <div class="legend" id="acc-legend"></div>
+    <div class="chart" id="acc-chart"></div>
+  </div>
+  <div class="two">
+    <div class="card">
+      <h2>KL divergence</h2>
+      <p class="note">
+        β is held at 0 for 20 epochs so the model learns to reconstruct first, then
+        ramps to 0.2 by epoch 40. KL balloons while unconstrained, then settles —
+        and crucially does <em>not</em> fall to zero, which would be posterior collapse.
+      </p>
+      <div class="chart" id="kl-chart"></div>
+    </div>
+    <div class="card">
+      <h2>Active latent units</h2>
+      <p class="note">
+        A latent dimension counts as active if its KL exceeds 0.01 — below that the
+        encoder has matched the prior exactly and the dimension carries no
+        information. If this hit zero, the VAE would be dead.
+      </p>
+      <div class="chart" id="au-chart"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Final epoch</h2>
+    <dl class="kv" id="final-kv"></dl>
+    <p class="caveat">
+      Validation accuracy peaked near epoch 300 and drifted down by 600, so classical
+      early stopping would have stopped earlier. Training ran to 600 because the goal
+      is generation quality, not reconstruction — and those two were measured to be
+      decorrelated here. The honest cost is a large train/val gap: 851 training
+      peptides against 834k parameters.
+    </p>
+  </div>
+</section>
+
+<!-- ───────────────────────── EVALUATION ───────────────────────── -->
+<section class="panel" id="p-eval">
+  <div class="card">
+    <h2>Mean AntiCP 2.0 score by set</h2>
+    <p class="note">
+      The saved result from <code>src/evaluate_generation.py</code>. The two baselines do
+      the real work: composition-matched random controls for "did it learn anything
+      beyond which letters are common", and scrambled real actives controls for the
+      same thing with each peptide's exact composition.
+    </p>
+    <div class="chart" id="eval-chart"></div>
+    <p class="caveat" id="eval-cav"></p>
+  </div>
+  <div class="card">
+    <h2>Full table</h2>
+    <div class="scroll"><table id="eval-tbl">
+      <thead><tr>
+        <th>Set</th><th>n</th><th>mean</th><th>median</th>
+        <th>≥ 0.5</th><th>≥ 0.8</th><th>charge</th><th>hydro</th>
+      </tr></thead><tbody></tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- ───────────────────────── LATENT ───────────────────────── -->
+<section class="panel" id="p-latent">
+  <div class="card">
+    <h2>Latent space — PCA and k-means</h2>
+    <p class="note">
+      All 851 training peptides encoded to their <code>mu</code>, reduced to two
+      dimensions. Left: coloured by the true label. Right: coloured by what k-means
+      found on its own, without being told the labels.
+    </p>
+    <img class="fig" id="latent-img" alt="PCA of the latent space, coloured by true label and by k-means cluster">
+  </div>
+  <div class="card">
+    <h2>Metrics</h2>
+    <dl class="kv" id="latent-kv"></dl>
+    <p class="caveat">
+      k-means does <strong>not</strong> recover the activity split, yet the internal
+      activity head reads activity off <code>z</code> at 77.6% accuracy. Both are true:
+      activity is <em>linearly decodable</em> from <code>z</code> without being the
+      <em>dominant axis of variation</em>. PC1 and PC2 together hold only ~16% of the
+      variance, so clustering cuts along length and composition instead. Decodable ≠
+      dominant — a reportable result, not a bug.
+    </p>
+  </div>
+</section>
+
+<!-- ───────────────────────── ABOUT ───────────────────────── -->
+<section class="panel" id="p-about">
+  <div class="card">
+    <h2>The pipeline</h2>
+    <p class="note" style="max-width:76ch">
+      A peptide is a string like <code>FAKKFAKKFKKFAKK</code>. Each amino acid becomes an
+      integer (0 = PAD, 1–20 = the standard residues, 21 = BOS, 22 = UNK, so a vocabulary
+      of 23), padded to a fixed 25. Peptides longer than 25 are dropped rather than
+      truncated, because a truncated anticancer peptide is not an anticancer peptide —
+      that cap takes 1378 training sequences down to 851.
+    </p>
+    <dl class="kv" id="about-kv" style="margin-top:14px"></dl>
+  </div>
+  <div class="card">
+    <h2>Why a VAE and not an autoencoder</h2>
+    <p class="note" style="max-width:76ch">
+      A plain autoencoder maps each peptide to a single point, so nothing constrains the
+      space between points and you cannot sample from it. The encoder here outputs a
+      <em>distribution</em> — a mean and a log-variance — and the KL term pulls every
+      peptide's distribution toward N(0, I). That is what makes
+      <code>torch.randn(32)</code> a sensible place to sample from at generation time.
+      Sampling uses the reparameterisation trick, <code>z = mu + sigma·eps</code>, which
+      keeps the randomness in <code>eps</code> so gradients still reach <code>mu</code>
+      and <code>sigma</code>.
+    </p>
+  </div>
+  <div class="card">
+    <h2>What the loss is made of</h2>
+    <p class="note" style="max-width:76ch">
+      <code>L = L_rec + β·L_KL + λ·L_act</code>. Reconstruction is 23-way cross-entropy
+      summed over the 25 positions; PAD is included on purpose, because the model has to
+      learn where a peptide ends. The KL term is the closed-form divergence from N(0, I).
+      The third term is a small classifier reading <code>z</code> (λ = 5), which forces
+      activity to be represented in the latent space during training rather than filtered
+      for afterwards. It never judges the output — AntiCP 2.0 does that, separately.
+    </p>
+  </div>
+  <div class="card" id="esm-card">
+    <h2>The third opinion: ESM-2</h2>
+    <p class="note" style="max-width:76ch">
+      AntiCP 2.0's two models are <em>both</em> composition-based, and model 2 is
+      permutation-invariant — it sees identical features for a peptide and any
+      shuffling of it, so it literally cannot detect scrambling. ESM-2 is a protein
+      language model trained on millions of sequences; it returns one
+      <em>contextual</em> vector per residue, which we mean-pool and feed to a small
+      logistic-regression head. Only the head is trained, on our 851 peptides — ESM-2
+      itself stays frozen, because fine-tuning an 8M-parameter model on 851 examples
+      would overfit immediately. Because the embedding of a residue depends on what
+      surrounds it, this vote is <strong>order-aware</strong>, which makes it a
+      genuinely independent third opinion rather than a third look at composition.
+    </p>
+    <dl class="kv" id="esm-kv" style="margin-top:14px"></dl>
+    <p class="caveat">
+      Ranking takes the <em>minimum</em> across all enabled models, so a candidate is
+      only as good as its weakest vote and one enthusiastic model cannot carry it.
+      ESM-2 is usually the binding constraint.
+    </p>
+  </div>
+  <div class="card">
+    <h2>Two caveats this page will not hide</h2>
+    <p class="caveat" style="border-color: var(--warn)" id="about-cav1">
+      <strong>The evaluator is not independent.</strong> AntiCP 2.0 was trained on this
+      same dataset, so real actives scoring near 1.0 is partly a memory test.
+    </p>
+    <p class="caveat" style="border-color: var(--warn)">
+      <strong>The best candidates are variations, not inventions.</strong> The top of the
+      shortlist sits at 0.78–0.89 similarity to training actives — below the novelty
+      cutoff, but recognisably related to known motifs. That is what analogue-style
+      peptide design is for; it is not discovery from nothing. And none of this is wet-lab
+      validated.
+    </p>
+  </div>
+</section>
+
+</div>
+
+<script>
+const $  = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+const fmt = (v, d=3) => (v === null || v === undefined || Number.isNaN(v)) ? "—" : (+v).toFixed(d);
+
+/* ── theme ─────────────────────────────────────────────── */
+const saved = (() => { try { return localStorage.getItem("acpTheme"); } catch { return null; } })();
+if (saved) document.documentElement.dataset.theme = saved;
+$("#theme").onclick = () => {
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const cur = document.documentElement.dataset.theme || (dark ? "dark" : "light");
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("acpTheme", next); } catch {}
+  redrawAll();
+};
+
+/* ── tabs ──────────────────────────────────────────────── */
+$$('nav button').forEach(b => b.onclick = () => {
+  $$('nav button').forEach(x => x.setAttribute("aria-selected", String(x === b)));
+  $$('.panel').forEach(p => p.classList.remove("on"));
+  $("#p-" + b.dataset.t).classList.add("on");
+  redrawAll();
+});
+
+/* ── tiny SVG chart helpers ────────────────────────────── */
+const NS = "http://www.w3.org/2000/svg";
+const el = (n, a={}) => { const e = document.createElementNS(NS, n);
+  for (const k in a) e.setAttribute(k, a[k]); return e; };
+const css = v => getComputedStyle(document.body).getPropertyValue(v).trim();
+
+function lineChart(host, series, opts={}) {
+  host.innerHTML = "";
+  const W = host.clientWidth || 640, H = opts.height || 230;
+  const m = { t: 10, r: 14, b: 26, l: 40 };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" });
+  const xs = series.flatMap(s => s.points.map(p => p[0]));
+  const ys = series.flatMap(s => s.points.map(p => p[1]));
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const y0 = opts.y0 !== undefined ? opts.y0 : Math.min(...ys);
+  const y1 = opts.y1 !== undefined ? opts.y1 : Math.max(...ys) * 1.06;
+  const X = v => m.l + (v - x0) / ((x1 - x0) || 1) * (W - m.l - m.r);
+  const Y = v => H - m.b - (v - y0) / ((y1 - y0) || 1) * (H - m.t - m.b);
+
+  const ticks = opts.ticks || 4;
+  for (let i = 0; i <= ticks; i++) {
+    const v = y0 + (y1 - y0) * i / ticks, y = Y(v);
+    svg.appendChild(el("line", { x1: m.l, x2: W - m.r, y1: y, y2: y,
+      stroke: css("--grid"), "stroke-width": 1 }));
+    const t = el("text", { x: m.l - 7, y: y + 3.5, "text-anchor": "end",
+      fill: css("--text-muted"), "font-size": 10.5 });
+    t.textContent = opts.yfmt ? opts.yfmt(v) : fmt(v, 2);
+    svg.appendChild(t);
+  }
+  [x0, Math.round((x0 + x1) / 2), x1].forEach(v => {
+    const t = el("text", { x: X(v), y: H - 8, "text-anchor": "middle",
+      fill: css("--text-muted"), "font-size": 10.5 });
+    t.textContent = v;
+    svg.appendChild(t);
+  });
+
+  series.forEach(s => {
+    const d = s.points.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+    svg.appendChild(el("path", { d, fill: "none", stroke: css(s.color),
+      "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  });
+
+  // crosshair + tooltip
+  const cross = el("line", { y1: m.t, y2: H - m.b, stroke: css("--border-strong"),
+    "stroke-width": 1, opacity: 0 });
+  svg.appendChild(cross);
+  const dots = series.map(s => {
+    const c = el("circle", { r: 4, fill: css(s.color), stroke: css("--surface-1"),
+      "stroke-width": 2, opacity: 0 });
+    svg.appendChild(c); return c;
+  });
+  host.appendChild(svg);
+  const tip = document.createElement("div");
+  tip.className = "tip"; host.appendChild(tip);
+
+  svg.addEventListener("pointermove", ev => {
+    const r = svg.getBoundingClientRect();
+    const px = (ev.clientX - r.left) / r.width * W;
+    const xv = x0 + (px - m.l) / (W - m.l - m.r) * (x1 - x0);
+    let best = null;
+    series[0].points.forEach(p => {
+      if (!best || Math.abs(p[0] - xv) < Math.abs(best[0] - xv)) best = p;
+    });
+    if (!best) return;
+    cross.setAttribute("x1", X(best[0])); cross.setAttribute("x2", X(best[0]));
+    cross.setAttribute("opacity", 1);
+    let rows = "";
+    series.forEach((s, i) => {
+      const p = s.points.find(q => q[0] === best[0]);
+      if (!p) { dots[i].setAttribute("opacity", 0); return; }
+      dots[i].setAttribute("cx", X(p[0])); dots[i].setAttribute("cy", Y(p[1]));
+      dots[i].setAttribute("opacity", 1);
+      rows += `<div class="r"><span>${s.name}</span><b>${opts.tfmt ? opts.tfmt(p[1]) : fmt(p[1], 3)}</b></div>`;
+    });
+    tip.innerHTML = `<div class="t">${opts.xlabel || "Epoch"} ${best[0]}</div>${rows}`;
+    tip.style.opacity = 1;
+    const left = Math.min(Math.max(X(best[0]) / W * host.clientWidth - 70, 0),
+                          host.clientWidth - tip.offsetWidth);
+    tip.style.left = left + "px";
+    tip.style.top = "4px";
+  });
+  svg.addEventListener("pointerleave", () => {
+    tip.style.opacity = 0; cross.setAttribute("opacity", 0);
+    dots.forEach(d => d.setAttribute("opacity", 0));
+  });
+}
+
+function barChart(host, rows, opts={}) {
+  host.innerHTML = "";
+  const W = host.clientWidth || 640;
+  const bh = 26, gap = 10, m = { t: 6, r: 56, b: 24, l: 150 };
+  const H = m.t + m.b + rows.length * (bh + gap);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img" });
+  const x1 = opts.x1 || 1;
+  const X = v => m.l + v / x1 * (W - m.l - m.r);
+
+  for (let i = 0; i <= 5; i++) {
+    const v = x1 * i / 5;
+    svg.appendChild(el("line", { x1: X(v), x2: X(v), y1: m.t, y2: H - m.b,
+      stroke: css("--grid"), "stroke-width": 1 }));
+    const t = el("text", { x: X(v), y: H - 8, "text-anchor": "middle",
+      fill: css("--text-muted"), "font-size": 10.5 });
+    t.textContent = v.toFixed(1); svg.appendChild(t);
+  }
+
+  const tip = document.createElement("div");
+  tip.className = "tip";
+
+  rows.forEach((r, i) => {
+    const y = m.t + i * (bh + gap);
+    const w = Math.max(X(r.value) - m.l, 2);
+    const g = el("g");
+    const rect = el("rect", { x: m.l, y, width: w, height: bh, rx: 4,
+      fill: css(r.color || "--series-1") });
+    g.appendChild(rect);
+    const lab = el("text", { x: m.l - 10, y: y + bh / 2 + 4, "text-anchor": "end",
+      fill: css("--text-primary"), "font-size": 12 });
+    lab.textContent = r.name; g.appendChild(lab);
+    const val = el("text", { x: m.l + w + 8, y: y + bh / 2 + 4,
+      fill: css("--text-primary"), "font-size": 12, "font-weight": 600 });
+    val.textContent = fmt(r.value, 3); g.appendChild(val);
+    g.style.cursor = "default";
+    g.addEventListener("pointerenter", () => {
+      rect.setAttribute("opacity", .82);
+      tip.innerHTML = `<div class="t">${r.name}</div>` +
+        (r.detail || []).map(d => `<div class="r"><span>${d[0]}</span><b>${d[1]}</b></div>`).join("");
+      tip.style.opacity = 1;
+      tip.style.left = Math.min(m.l + w + 16, host.clientWidth - 170) + "px";
+      tip.style.top = (y + bh) + "px";
+    });
+    g.addEventListener("pointerleave", () => {
+      rect.removeAttribute("opacity"); tip.style.opacity = 0;
+    });
+    svg.appendChild(g);
+  });
+  host.appendChild(svg);
+  host.appendChild(tip);
+}
+
+/* ── state ─────────────────────────────────────────────── */
+let META = null, HIST = null, RES = null, ROWS = [], SCORES = {},
+    SCORED_WITH_ESM = false, SORT = { k: "activity_head", d: -1 };
+
+/* ── generate tab ──────────────────────────────────────── */
+const bind = (id, out, d=2) => {
+  const i = $("#" + id), o = $("#" + out);
+  const go = () => o.textContent = (+i.value).toFixed(d);
+  i.addEventListener("input", go); go();
+};
+bind("thr", "thr-v", 3); bind("noise", "noise-v", 1); bind("temp", "temp-v", 2);
+
+$("#mode").onchange = () => {
+  const m = $("#mode").value;
+  $("#w-thr").hidden   = m !== "prior";
+  $("#w-noise").hidden = m !== "analogue";
+  $("#label").disabled = m === "baseline";
+};
+
+const COLS = [
+  ["sequence", "Sequence"], ["length", "Len"], ["net_charge", "Charge"],
+  ["hydrophobicity", "Hydro"], ["max_similarity_to_train", "Max sim"],
+  ["activity_head", "Act. head"], ["novel", "Novel"],
+];
+
+function header() {
+  const tr = $("#thr-row"); tr.innerHTML = "";
+  const cols = [...COLS];
+  if (Object.keys(SCORES).length) {
+    cols.push(["score_m1", "AntiCP m1"], ["score_m2", "AntiCP m2"]);
+    if (SCORED_WITH_ESM) cols.push(["score_esm", "ESM-2"]);
+    cols.push(["consensus", "Consensus"]);
+  }
+  cols.forEach(([k, t]) => {
+    const th = document.createElement("th");
+    th.textContent = t + (SORT.k === k ? (SORT.d < 0 ? " ↓" : " ↑") : "");
+    th.onclick = () => {
+      SORT = { k, d: SORT.k === k ? -SORT.d : -1 };
+      header(); body();
+    };
+    tr.appendChild(th);
+  });
+}
+
+function body() {
+  const tb = $("#tbl tbody"); tb.innerHTML = "";
+  const withScores = ROWS.map(r => ({ ...r, ...(SCORES[r.sequence] || {}) }));
+  const k = SORT.k;
+  withScores.sort((a, b) => {
+    const x = a[k], y = b[k];
+    if (typeof x === "string") return SORT.d * x.localeCompare(y);
+    return SORT.d * ((x ?? -1) - (y ?? -1));
+  });
+  const show = withScores.slice(0, 250);
+  const hasScores = Object.keys(SCORES).length > 0;
+
+  show.forEach(r => {
+    const tr = document.createElement("tr");
+    const cells = [
+      `<td class="seq">${r.sequence}</td>`,
+      `<td>${r.length}</td>`,
+      `<td>${fmt(r.net_charge, 1)}</td>`,
+      `<td>${fmt(r.hydrophobicity, 2)}</td>`,
+      `<td>${fmt(r.max_similarity_to_train, 3)}</td>`,
+      `<td>${fmt(r.activity_head, 3)}</td>`,
+      `<td>${r.novel ? '<span class="badge new">novel</span>'
+                     : `<span class="badge copy">${r.exact_copy ? "copy" : "near"}</span>`}</td>`,
+    ];
+    if (hasScores) {
+      cells.push(`<td>${fmt(r.score_m1, 3)}</td>`, `<td>${fmt(r.score_m2, 3)}</td>`);
+      if (SCORED_WITH_ESM) cells.push(`<td>${fmt(r.score_esm, 3)}</td>`);
+      cells.push(`<td><b>${fmt(r.consensus, 3)}</b></td>`);
+    }
+    tr.innerHTML = cells.join("");
+    tb.appendChild(tr);
+  });
+  $("#shown").textContent =
+    `Showing ${show.length} of ${ROWS.length}. Sorted by ${SORT.k}.`;
+}
+
+function tiles(s) {
+  const t = [
+    ["Valid", s.valid_pct + "%", `${s.valid} / ${s.generated}`],
+    ["Unique", s.unique_pct + "%", `${s.unique} distinct`],
+    ["Novel", s.novel_pct + "%", `${s.novel} peptides`],
+    ["Exact copies", s.exact_copies, "from training"],
+    ["Mean length", s.mean_length, "residues"],
+    ["Mean charge", (s.mean_charge > 0 ? "+" : "") + s.mean_charge, "at pH 7"],
+    ["Mean hydro", s.mean_hydrophobicity, "Kyte-Doolittle"],
+    ["Activity head", s.mean_activity_head, "model's own"],
+  ];
+  $("#tiles").innerHTML = t.map(([k, v, u]) =>
+    `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="u">${u}</div></div>`
+  ).join("");
+}
+
+$("#run").onclick = async () => {
+  const mode = $("#mode").value;
+  const btn = $("#run"), msg = $("#gen-msg");
+  btn.disabled = true;
+  msg.innerHTML = '<span class="spin"></span>Decoding…';
+  SCORES = {}; $("#score-tiles").hidden = true; $("#score-msg").textContent = "";
+  try {
+    const url = mode === "baseline" ? "/api/baseline" : "/api/generate";
+    const payload = mode === "baseline"
+      ? { n: +$("#n").value, seed: +$("#seed").value }
+      : {
+          n: +$("#n").value, label: +$("#label").value, mode,
+          temperature: +$("#temp").value, threshold: +$("#thr").value,
+          noise: +$("#noise").value, seed: +$("#seed").value,
+        };
+    const r = await fetch(url, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.statusText);
+
+    ROWS = data.rows;
+    SORT = { k: "activity_head", d: -1 };
+    tiles(data.summary);
+    header(); body();
+    $("#sum-card").hidden = false; $("#res-card").hidden = false;
+
+    const nov = data.summary.novel, cop = data.summary.exact_copies;
+    $("#cav").textContent = mode === "analogue"
+      ? `Analogue mode started from real peptides, so watch the copy count: ${cop} of these are verbatim training peptides. Lower the noise and it rises sharply — that is the memorisation trap, and it is why every headline number in this project is computed on novel peptides only.`
+      : mode === "baseline"
+      ? "This is the control, not the model: same amino-acid frequencies and length profile as the real actives, random order. Anything the cVAE claims has to beat this."
+      : `${nov} of ${data.summary.unique} unique peptides are novel. Prior sampling used no template and no dataset — only z ~ N(0, I) and the label.`;
+    msg.textContent = `${data.summary.generated} decoded.`;
+  } catch (e) {
+    msg.className = "msg err"; msg.textContent = "Failed: " + e.message;
+    setTimeout(() => msg.className = "msg", 4000);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$("#score").onclick = async () => {
+  const novel = ROWS.filter(r => r.novel && r.length >= 5).map(r => r.sequence);
+  const btn = $("#score"), msg = $("#score-msg");
+  if (!novel.length) { msg.textContent = "No novel peptides in this batch to score."; return; }
+  const useEsm = $("#with-esm").checked && META?.esm_available;
+  btn.disabled = true;
+  msg.innerHTML = `<span class="spin"></span>Scoring ${novel.length} peptides with ` +
+    (useEsm ? "AntiCP 2.0 (both models) and ESM-2…" : "both AntiCP 2.0 models…") +
+    (useEsm ? " The first ESM-2 call loads the checkpoint." : "");
+  try {
+    const r = await fetch("/api/score", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sequences: novel, with_esm: useEsm }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    SCORES = {};
+    data.rows.forEach(r => SCORES[r.sequence] = r);
+    const s = data.summary;
+    SCORED_WITH_ESM = s.with_esm;
+
+    const t = [
+      ["Scored", s.scored, "novel peptides"],
+      ["Mean m1", s.mean_m1, "dipeptide SVM"],
+      ["Mean m2", s.mean_m2, "composition SVM"],
+    ];
+    if (s.with_esm) t.push(["Mean ESM-2", s.mean_esm, "order-aware"]);
+    t.push(["m1 ≥ 0.8", s.m1_strong, "model 1 alone"],
+           ["m2 ≥ 0.8", s.m2_strong, "model 2 alone"]);
+    if (s.with_esm) t.push(["ESM-2 ≥ 0.8", s.esm_strong, "ESM-2 alone"]);
+    t.push([`All ${s.n_models} ≥ 0.8`, s.both_strong, s.both_strong_pct + "% consensus"]);
+
+    $("#score-tiles").innerHTML = t.map(([k, v, u]) =>
+      `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="u">${u}</div></div>`
+    ).join("");
+    $("#score-tiles").hidden = false;
+    SORT = { k: "consensus", d: -1 };
+    header(); body();
+    msg.textContent =
+      `${s.both_strong} of ${s.scored} passed all ${s.n_models} models at 0.8.`;
+  } catch (e) {
+    msg.textContent = "Scoring failed: " + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+$("#csv").onclick = () => {
+  const hasS = Object.keys(SCORES).length > 0;
+  const cols = ["sequence", "length", "net_charge", "hydrophobicity",
+                "max_similarity_to_train", "novel", "exact_copy", "activity_head"]
+    .concat(hasS ? ["score_m1", "score_m2"] : [])
+    .concat(hasS && SCORED_WITH_ESM ? ["score_esm"] : [])
+    .concat(hasS ? ["consensus"] : []);
+  const lines = [cols.join(",")];
+  ROWS.forEach(r => {
+    const m = { ...r, ...(SCORES[r.sequence] || {}) };
+    lines.push(cols.map(c => m[c] ?? "").join(","));
+  });
+  const blob = new Blob([lines.join("\n")], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "candidates.csv"; a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+/* ── draw the saved-data tabs ──────────────────────────── */
+function drawTraining() {
+  if (!HIST || !HIST.epochs.length) return;
+  const e = HIST.epochs;
+  const step = Math.max(1, Math.floor(e.length / 300));
+  const pick = e.filter((_, i) => i % step === 0 || i === e.length - 1);
+  const pct = v => (v * 100).toFixed(1) + "%";
+
+  const series = [
+    { name: "Train (teacher-forced)", color: "--series-1",
+      points: pick.map(d => [d.epoch, d.train_acc]) },
+    { name: "Val (teacher-forced)", color: "--series-2",
+      points: pick.map(d => [d.epoch, d.val_acc]) },
+    { name: "Val (free-running)", color: "--series-3",
+      points: pick.map(d => [d.epoch, d.val_free_acc]) },
+  ];
+  $("#acc-legend").innerHTML = series.map(s =>
+    `<span><i style="background:${css(s.color)}"></i>${s.name}</span>`).join("");
+  lineChart($("#acc-chart"), series,
+    { y0: 0, y1: 1, height: 250, yfmt: v => (v * 100).toFixed(0) + "%", tfmt: pct });
+
+  lineChart($("#kl-chart"),
+    [{ name: "KL", color: "--series-1", points: pick.map(d => [d.epoch, d.kl]) }],
+    { y0: 0, height: 200, yfmt: v => v.toFixed(0), tfmt: v => v.toFixed(2) });
+
+  lineChart($("#au-chart"),
+    [{ name: "Active units", color: "--series-3",
+       points: pick.map(d => [d.epoch, d.active_units]) }],
+    { y0: 0, y1: (META?.latent_dim || 32) * 1.1, height: 200,
+      yfmt: v => v.toFixed(0), tfmt: v => v.toFixed(0) });
+
+  const f = e[e.length - 1];
+  $("#final-kv").innerHTML = [
+    ["Epochs", e.length],
+    ["Train accuracy (teacher-forced)", pct(f.train_acc)],
+    ["Val accuracy (teacher-forced)", pct(f.val_acc)],
+    ["Val accuracy (free-running)", pct(f.val_free_acc)],
+    ["Activity-head accuracy (val)", pct(f.val_activity_acc)],
+    ["KL divergence", fmt(f.kl, 2)],
+    ["β (final)", fmt(f.beta, 2)],
+    ["Active latent units", `${f.active_units} / ${META?.latent_dim ?? "?"}`],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+}
+
+const NICE = {
+  cvae_y1: "cVAE, asked active",
+  cvae_y1_screened: "cVAE, active + screening",
+  cvae_analogue: "cVAE analogue (w/ copies)",
+  cvae_y0: "cVAE, asked inactive",
+  baseline_random: "Random, same composition",
+  baseline_scrambled: "Scrambled real actives",
+  real_actives: "Real actives (unmodified)",
+};
+
+function drawEval() {
+  if (!RES || !RES.verdict) return;
+  const v = RES.verdict;
+  const colorFor = s =>
+    s.startsWith("cvae") ? "--series-1"
+    : s === "real_actives" ? "--series-3" : "--series-2";
+
+  barChart($("#eval-chart"), v.summary.map(r => ({
+    name: NICE[r.set] || r.set,
+    value: r.mean_score,
+    color: colorFor(r.set),
+    detail: [["n scored", r.n_scored], ["median", fmt(r.median_score, 2)],
+             ["≥ 0.5", r["pct_active_0.5"] + "%"], ["≥ 0.8", r["pct_strong_0.8"] + "%"]],
+  })), { x1: 1 });
+
+  $("#eval-cav").innerHTML =
+    `<strong>Conditioning gap: +${fmt(v.conditioning_gap, 3)}</strong> between asking for
+     active and asking for inactive — same model, same prior, same decoding, only the
+     label differs. That number is what justifies the "conditional" in cVAE; an earlier
+     version of this model scored +0.020 here, which meant the decoder was ignoring the
+     label entirely. Blue bars are this model, orange are controls, green is the ceiling.`;
+
+  $("#eval-tbl tbody").innerHTML = v.summary.map(r => `<tr>
+    <td>${NICE[r.set] || r.set}</td><td>${r.n_scored}</td>
+    <td><b>${fmt(r.mean_score, 3)}</b></td><td>${fmt(r.median_score, 2)}</td>
+    <td>${r["pct_active_0.5"]}%</td><td>${r["pct_strong_0.8"]}%</td>
+    <td>${fmt(r.mean_charge, 2)}</td><td>${fmt(r.mean_hydrophobicity, 2)}</td>
+  </tr>`).join("");
+}
+
+function drawAbout() {
+  // These claims are read from the saved run, never hardcoded -- re-running the
+  // evaluation changes them, and a page that states stale numbers is worse than
+  // one that states none.
+  if (!RES || !RES.verdict) return;
+  const by = {};
+  RES.verdict.summary.forEach(r => by[r.set] = r);
+  const real = by.real_actives, scram = by.baseline_scrambled;
+  if (!real || !scram) return;
+  $("#about-cav1").innerHTML =
+    `<strong>The evaluator is not independent.</strong> AntiCP 2.0 was trained on this
+     same dataset, so real actives scoring ${fmt(real.mean_score, 3)} is partly a memory
+     test. Scramble them — identical composition, destroyed order — and they fall to
+     ${fmt(scram.mean_score, 3)}, yet ${scram["pct_active_0.5"]}% are
+     <em>still</em> called active. On novel sequences AntiCP leans heavily on
+     composition, which compresses the range we are trying to measure differences in.`;
+}
+
+function drawLatent() {
+  if (!RES || !RES.latent) return;
+  const l = RES.latent;
+  $("#latent-kv").innerHTML = [
+    ["Peptides encoded", l.n_peptides],
+    ["Latent dimensions", l.latent_dim],
+    ["PC1 variance", (l.pc1_variance * 100).toFixed(1) + "%"],
+    ["PC2 variance", (l.pc2_variance * 100).toFixed(1) + "%"],
+    ["Adjusted Rand index", fmt(l.adjusted_rand_index, 3)],
+    ["Silhouette", fmt(l.silhouette, 3)],
+    ["Label agreement", (l.label_agreement * 100).toFixed(1) + "%"],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+}
+
+function redrawAll() { drawTraining(); drawEval(); drawLatent(); drawAbout(); }
+addEventListener("resize", () => { clearTimeout(window.__rz);
+  window.__rz = setTimeout(redrawAll, 160); });
+
+/* ── boot ──────────────────────────────────────────────── */
+(async () => {
+  try {
+    [META, HIST, RES] = await Promise.all([
+      fetch("/api/meta").then(r => r.json()),
+      fetch("/api/history").then(r => r.json()),
+      fetch("/api/results").then(r => r.json()),
+    ]);
+    $("#meta-line").textContent =
+      `${META.checkpoint} · latent ${META.latent_dim} · ${META.n_params.toLocaleString()} params · ${META.device}`;
+    $("#about-kv").innerHTML = [
+      ["Checkpoint", META.checkpoint],
+      ["Parameters", META.n_params.toLocaleString()],
+      ["Latent dimensions", META.latent_dim],
+      ["GRU hidden size", META.hidden_dim],
+      ["Max length", META.max_len],
+      ["Dropout", META.dropout],
+      ["Training peptides", `${META.n_train} (${META.n_active} active, ${META.n_inactive} inactive)`],
+      ["Epochs trained", META.epochs],
+      ["Device", META.device],
+      ["AntiCP 2.0 available", META.anticp_available ? "yes" : "no — scoring disabled"],
+    ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+    if (!META.anticp_available) {
+      $("#score").disabled = true;
+      $("#score-msg").textContent = "AntiCP 2.0 not found on this machine.";
+    }
+    if (!META.esm_available) {
+      $("#with-esm").checked = false;
+      $("#with-esm").disabled = true;
+      $("#esm-wrap").classList.add("off");
+      $("#esm-wrap").title =
+        "No trained head at outputs/esm_classifier.pkl — run python src/esm_classifier.py";
+      $("#esm-card").hidden = true;
+    } else if (META.esm_metrics) {
+      const m = META.esm_metrics, h = m["at_0.5"];
+      $("#esm-kv").innerHTML = [
+        ["Checkpoint", m.model + " (frozen)"],
+        ["Embedding dimensions", m.embedding_dim],
+        ["Head", m.head],
+        ["Trained on", `${m.n_train} peptides`],
+        ["Validation ROC AUC", fmt(m.val_roc_auc, 3)],
+        ["Accuracy @ 0.5", (h.accuracy * 100).toFixed(1) + "%"],
+        ["Precision / recall @ 0.5", `${(h.precision * 100).toFixed(1)}% / ${(h.recall * 100).toFixed(1)}%`],
+        ["MCC @ 0.5", fmt(h.mcc, 3)],
+      ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+    }
+    $("#latent-img").src = "/api/latent.png";
+    redrawAll();
+  } catch (e) {
+    $("#meta-line").textContent = "could not reach the server";
+  }
+})();
+</script>
+</body>
+</html>

@@ -366,8 +366,11 @@ bash app/run.sh        # then open http://127.0.0.1:5055
 A small Flask app over the same code in `src/`. It loads `outputs/cvae_ar.pt` once
 and generates live — pick the mode (prior sampling, analogue, or the composition
 baseline), the label, the screening threshold, the temperature and the seed, and it
-decodes on the spot, runs the five checks, and will score the novel peptides with
-both AntiCP 2.0 models on demand. The other tabs read the saved
+decodes on the spot, runs the five checks, and will score the novel peptides on
+demand with both AntiCP 2.0 models plus ESM-2 — the same three-way consensus as
+`score_with_anticp.py --with-esm`, ranked by the weakest vote. Untick the ESM-2 box
+for AntiCP's two models alone. ESM-2 is loaded once on first use and kept in memory,
+so only the first scoring click pays for the checkpoint. The other tabs read the saved
 `training_history.json`, `evaluation_verdict.json` and `latent_metrics.json`, so the
 figures always reflect the last run rather than numbers typed into the page.
 

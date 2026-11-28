@@ -10,7 +10,7 @@ Run:
     # or
     PYTHONPATH=src .venv/bin/python app/server.py
 
-Then open http://127.0.0.1:5000
+Then open http://127.0.0.1:5055
 
 Endpoints
     GET  /                 the page
@@ -171,12 +171,71 @@ def summarise(rows: list[dict]) -> dict:
         "novel": len(novel),
         "novel_pct": round(100 * len(novel) / max(1, len(unique)), 1),
         "exact_copies": copies,
-        "mean_length": mean([r["length"] for r in valid]),
-        "mean_charge": mean([r["net_charge"] for r in valid]),
+        "mean_length": round(mean([r["length"] for r in valid]), 1),
+        "mean_charge": round(mean([r["net_charge"] for r in valid]), 2),
         "mean_hydrophobicity": mean([r["hydrophobicity"] for r in valid]),
         "mean_similarity": mean([r["max_similarity_to_train"] for r in valid]),
         "mean_activity_head": mean([r["activity_head"] for r in valid]),
     }
+
+
+def esm_available() -> bool:
+    try:
+        from esm_classifier import MODEL_PATH
+
+        import esm  # noqa: F401
+    except Exception:
+        return False
+    return MODEL_PATH.exists()
+
+
+def esm_bundle() -> dict:
+    """Load the trained head and the frozen ESM-2 once, then keep them in memory.
+
+    esm_classifier.score() reloads ESM-2 on every call, which is right for a CLI
+    run and wrong for a server -- it would re-read the checkpoint on every click.
+    """
+    if "esm" not in STATE:
+        import pickle
+
+        from esm_classifier import MODEL_PATH, load_esm
+
+        if not MODEL_PATH.exists():
+            raise FileNotFoundError(
+                f"No trained ESM-2 head at {MODEL_PATH}. "
+                "Train it with: python src/esm_classifier.py"
+            )
+        with open(MODEL_PATH, "rb") as fh:
+            bundle = pickle.load(fh)
+
+        print(f"Loading frozen {bundle['esm_model']} (first call only)…")
+        model, batch_converter, layer = load_esm(bundle["esm_model"], STATE["device"])
+        STATE["esm"] = {
+            "pipeline": bundle["pipeline"],
+            "name": bundle["esm_model"],
+            "model": model,
+            "batch_converter": batch_converter,
+            "layer": layer,
+        }
+    return STATE["esm"]
+
+
+def run_esm(sequences: list[str]) -> dict:
+    """The third opinion: mean-pooled ESM-2 embeddings into the trained head.
+
+    Unlike AntiCP's model 2, this one is order-aware -- the embedding of a
+    residue depends on what surrounds it -- so shuffling a peptide changes its
+    score. That is the whole reason it is worth having as a separate vote.
+    """
+    from esm_classifier import embed
+
+    b = esm_bundle()
+    matrix = embed(
+        sequences, b["model"], b["batch_converter"], b["layer"],
+        STATE["device"], quiet=True,
+    )
+    probabilities = b["pipeline"].predict_proba(matrix)[:, 1]
+    return dict(zip(sequences, probabilities.tolist()))
 
 
 def run_anticp_safely(sequences: list[str], model: int) -> dict:
@@ -258,6 +317,12 @@ def meta():
         final=final,
         anticp_available=bool(
             DEFAULT_ANTICP_DIR.is_dir() and DEFAULT_ANTICP_PYTHON.exists()
+        ),
+        esm_available=esm_available(),
+        esm_metrics=(
+            json.loads((OUTPUTS / "esm_classifier_metrics.json").read_text())
+            if (OUTPUTS / "esm_classifier_metrics.json").exists()
+            else None
         ),
     )
 
@@ -359,9 +424,12 @@ def score():
         return jsonify(error="No sequences of at least 5 residues to score."), 400
 
     sequences = sorted(set(sequences))[:600]
+    with_esm = bool(body.get("with_esm", False)) and esm_available()
+
     try:
         m1 = run_anticp_safely(sequences, model=1)
         m2 = run_anticp_safely(sequences, model=2)
+        esm = run_esm(sequences) if with_esm else {}
     except Exception as exc:  # surfaced in the page rather than killing the server
         return jsonify(error=str(exc)), 500
 
@@ -370,35 +438,49 @@ def score():
         a, b = m1.get(sequence), m2.get(sequence)
         if a is None or b is None:
             continue
-        scored.append(
-            {
-                "sequence": sequence,
-                "score_m1": round(a, 3),
-                "score_m2": round(b, 3),
-                # a candidate is only as good as its weaker score
-                "consensus": round(min(a, b), 3),
-                "agree": bool(a >= 0.8 and b >= 0.8),
-            }
-        )
+        votes = [a, b]
+        row = {
+            "sequence": sequence,
+            "score_m1": round(a, 3),
+            "score_m2": round(b, 3),
+        }
+        if with_esm:
+            e = esm.get(sequence)
+            if e is None:
+                continue
+            votes.append(e)
+            row["score_esm"] = round(e, 3)
+        # A candidate is only as good as its WEAKEST vote, so ranking by the
+        # minimum means one enthusiastic model cannot carry it.
+        row["consensus"] = round(min(votes), 3)
+        row["agree"] = bool(all(v >= 0.8 for v in votes))
+        scored.append(row)
     scored.sort(key=lambda r: r["consensus"], reverse=True)
 
     n = len(scored)
     both_strong = sum(1 for r in scored if r["agree"])
-    mean_m1 = sum(r["score_m1"] for r in scored) / max(1, n)
-    mean_m2 = sum(r["score_m2"] for r in scored) / max(1, n)
 
-    return jsonify(
-        rows=scored,
-        summary={
-            "scored": n,
-            "mean_m1": round(mean_m1, 3),
-            "mean_m2": round(mean_m2, 3),
-            "both_strong": both_strong,
-            "both_strong_pct": round(100 * both_strong / max(1, n), 1),
-            "m1_strong": sum(1 for r in scored if r["score_m1"] >= 0.8),
-            "m2_strong": sum(1 for r in scored if r["score_m2"] >= 0.8),
-        },
-    )
+    def mean_of(key):
+        values = [r[key] for r in scored if key in r]
+        return round(sum(values) / len(values), 3) if values else None
+
+    summary = {
+        "scored": n,
+        "with_esm": with_esm,
+        "n_models": 3 if with_esm else 2,
+        "mean_m1": mean_of("score_m1"),
+        "mean_m2": mean_of("score_m2"),
+        "both_strong": both_strong,
+        "both_strong_pct": round(100 * both_strong / max(1, n), 1),
+        "m1_strong": sum(1 for r in scored if r["score_m1"] >= 0.8),
+        "m2_strong": sum(1 for r in scored if r["score_m2"] >= 0.8),
+    }
+    if with_esm:
+        summary["mean_esm"] = mean_of("score_esm")
+        summary["esm_strong"] = sum(1 for r in scored if r.get("score_esm", 0) >= 0.8)
+        summary["esm_name"] = STATE["esm"]["name"]
+
+    return jsonify(rows=scored, summary=summary)
 
 
 @app.get("/<path:filename>")
@@ -411,7 +493,9 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", default="cvae_ar.pt")
-    parser.add_argument("--port", type=int, default=5000)
+    # Not 5000: on macOS the AirPlay Receiver listens there on ::1, so
+    # "localhost:5000" in a browser reaches AirTunes and returns 403.
+    parser.add_argument("--port", type=int, default=5055)
     parser.add_argument("--host", default="127.0.0.1")
     args = parser.parse_args()
 
