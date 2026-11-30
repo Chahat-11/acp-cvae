@@ -171,13 +171,28 @@ def fig_score_distributions() -> None:
 
 
 def fig_consensus() -> None:
-    """Pass rate at the three-way consensus bar, per peptide set."""
-    sets = ["random\n(same comp.)", "our generated\npeptides",
-            "scrambled\nreal actives", "real\nactives"]
-    m1 = [3.9, 20.7, 29.1, 100.0]
-    m2 = [38.9, 55.2, 100.0, 100.0]
-    esm = [28.4, 50.2, 46.9, 68.5]
-    allthree = [1.2, 16.5, 24.0, 68.5]
+    """Pass rate at the three-way consensus bar, per peptide set.
+
+    Values are read from outputs/consensus_rates.csv, which is produced by
+    src/consensus_analysis.py. They used to be hard-coded constants here,
+    which let the figure drift away from the run it claimed to describe.
+    """
+    source = OUTPUTS / "consensus_rates.csv"
+    if not source.exists():
+        print("  (skipping consensus: run src/consensus_analysis.py first)")
+        return
+
+    table = pd.read_csv(source).set_index("set")
+    order = ["random", "generated_novel", "scrambled", "real_actives"]
+    labels = ["random\n(same comp.)", "our generated\npeptides (novel)",
+              "scrambled\nreal actives", "real\nactives"]
+    order = [o for o in order if o in table.index]
+
+    m1 = [table.loc[o, "pct_m1"] for o in order]
+    m2 = [table.loc[o, "pct_m2"] for o in order]
+    esm = [table.loc[o, "pct_esm"] for o in order]
+    allthree = [table.loc[o, "pct_all_three"] for o in order]
+    sets = labels[:len(order)]
 
     x = np.arange(len(sets))
     width = 0.2
@@ -202,6 +217,51 @@ def fig_consensus() -> None:
     ax.legend(fontsize=7, ncol=2, loc="upper left")
     fig.tight_layout()
     save(fig, "consensus")
+
+
+def fig_generation_quality() -> None:
+    """Validity, uniqueness and novelty for each generated group.
+
+    Read the groups straight from generation_summary.csv. Note the real
+    training peptides sit at 0% novelty BY DEFINITION -- novelty is measured
+    against them -- so any version of this chart showing real data as highly
+    novel is wrong.
+    """
+    source = OUTPUTS / "generation_summary.csv"
+    if not source.exists():
+        print("  (skipping generation quality: run src/generate.py first)")
+        return
+
+    table = pd.read_csv(source)
+    labels = ["cVAE\n$y=1$ (active)", "cVAE\n$y=0$ (inactive)",
+              "random\nbaseline", "real training\nactives"]
+    labels = labels[:len(table)]
+
+    x = np.arange(len(table))
+    width = 0.26
+
+    fig, ax = plt.subplots(figsize=(7.2, 3.0))
+    ax.bar(x - width, table["valid_pct"], width, label="validity", color=BLUE)
+    ax.bar(x, table["unique_pct"], width, label="uniqueness", color=GOLD)
+    ax.bar(x + width, table["novel_pct"], width, label="novelty", color=ACTIVE)
+
+    for xi, value in zip(x + width, table["novel_pct"]):
+        ax.text(xi, value + 2, f"{value:.1f}", ha="center", fontsize=6.5,
+                color=ACTIVE)
+
+    # The last group has no novelty bar, so its slot is free for the note.
+    ax.text(x[-1] + width, 30, "0% by definition:\nnovelty is measured\n"
+            "against this set", fontsize=6.5, color=GREY, ha="center",
+            va="bottom", style="italic")
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(labels, fontsize=7.5)
+    ax.set_ylabel("percentage")
+    ax.set_ylim(0, 108)
+    ax.legend(fontsize=7, ncol=3, loc="upper center",
+              bbox_to_anchor=(0.5, 1.16))
+    fig.tight_layout()
+    save(fig, "generation_quality")
 
 
 def fig_novelty_tradeoff() -> None:
@@ -268,6 +328,7 @@ def main() -> None:
     fig_architecture()
     fig_training()
     fig_score_distributions()
+    fig_generation_quality()
     fig_consensus()
     fig_novelty_tradeoff()
     fig_esm_roc()
